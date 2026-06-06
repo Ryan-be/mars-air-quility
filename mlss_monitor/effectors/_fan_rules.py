@@ -1,13 +1,31 @@
-"""Extensible rule-based fan controller.
+"""Fan-family rule machinery (inlined from legacy ``fan_controller.py``).
 
-Uses the Strategy pattern: each ``FanRule`` subclass encapsulates one
-decision criterion.  ``FanController`` aggregates the registered rules and
-produces a single fan action together with a human-readable explanation of
-*why* each rule voted the way it did.
+This module holds the rule-based decision machinery the fan-family
+effector controllers (:mod:`mlss_monitor.effectors.fan`) reuse, plus
+the public :class:`FanController` aggregator and
+:func:`build_default_controller` factory still consumed by
+``mlss_monitor.app.log_data`` to populate the legacy
+``/api/fan/auto-status`` snapshot.
+
+History
+-------
+This was originally ``mlss_monitor/fan_controller.py``. Phase 12 of the
+MLSS topology feature inlined it into the ``effectors`` package so the
+package is self-contained and the legacy module can be deleted. The
+leading underscore in the module name marks it as a package-private
+helper — the public surface still flows through
+:mod:`mlss_monitor.effectors.fan`.
+
+Strategy pattern
+----------------
+Each :class:`FanRule` subclass encapsulates one decision criterion.
+:class:`FanController` aggregates the registered rules and produces a
+single fan action together with a human-readable explanation of *why*
+each rule voted the way it did.
 
 Adding a new rule is a two-step process:
-    1. Create a subclass of ``FanRule``.
-    2. Register an instance via ``FanController.register()``.
+    1. Create a subclass of :class:`FanRule`.
+    2. Register an instance via :meth:`FanController.register`.
 """
 
 from __future__ import annotations
@@ -18,7 +36,7 @@ from enum import Enum
 from typing import Sequence
 
 
-# ── Value objects ────────────────────────────────────────────────────────────
+# Value objects --------------------------------------------------------------
 
 
 class FanAction(Enum):
@@ -44,7 +62,7 @@ class RuleResult:
     reason: str
 
 
-# ── Rule interface ───────────────────────────────────────────────────────────
+# Rule interface -------------------------------------------------------------
 
 
 class FanRule(ABC):
@@ -65,7 +83,7 @@ class FanRule(ABC):
         """Return the rule's recommendation for the current sensor state."""
 
 
-# ── Built-in rules ──────────────────────────────────────────────────────────
+# Built-in rules -------------------------------------------------------------
 
 
 class TemperatureRule(FanRule):
@@ -179,7 +197,7 @@ class PM25Rule(FanRule):
         )
 
 
-# ── Controller ──────────────────────────────────────────────────────────────
+# Controller -----------------------------------------------------------------
 
 
 class FanController:
@@ -193,7 +211,7 @@ class FanController:
     def __init__(self) -> None:
         self._rules: list[FanRule] = []
 
-    # -- Rule management -----------------------------------------------------
+    # Rule management --------------------------------------------------------
 
     def register(self, rule: FanRule) -> None:
         self._rules.append(rule)
@@ -202,7 +220,7 @@ class FanController:
     def rules(self) -> Sequence[FanRule]:
         return list(self._rules)
 
-    # -- Evaluation ----------------------------------------------------------
+    # Evaluation -------------------------------------------------------------
 
     def evaluate(
         self, reading: SensorReading, settings: dict
@@ -218,7 +236,7 @@ class FanController:
         return "off", results
 
 
-# ── Factory ─────────────────────────────────────────────────────────────────
+# Factory --------------------------------------------------------------------
 
 
 def build_default_controller() -> FanController:

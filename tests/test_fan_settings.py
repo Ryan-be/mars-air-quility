@@ -2,6 +2,8 @@
 import sqlite3
 from unittest.mock import MagicMock
 
+import pytest
+
 import database.db_logger as dbl
 from database.db_logger import get_fan_settings, update_fan_settings
 from conftest import fake_sensors
@@ -86,10 +88,49 @@ class TestFanSettingsAPI:
         assert b"Settings" in res.data
 
 
+class TestFanApiDeprecationHeader:
+    """Phase 12 of the MLSS topology feature retains /api/fan/* for one
+    release cycle but every response must carry RFC 8594 deprecation
+    hints so downstream clients can spot the migration target without a
+    docs trawl. Pins the wire-format so a future header refactor can't
+    silently drop the signal.
+    """
+
+    def test_get_settings_carries_deprecation_header(self, app_client):
+        client, _ = app_client
+        res = client.get("/api/fan/settings")
+        assert res.status_code == 200
+        assert res.headers.get("Deprecation") == "true"
+        link = res.headers.get("Link", "")
+        assert "/api/effectors" in link
+        assert 'rel="successor-version"' in link
+
+    def test_get_auto_status_carries_deprecation_header(self, app_client):
+        client, _ = app_client
+        res = client.get("/api/fan/auto-status")
+        assert res.status_code == 200
+        assert res.headers.get("Deprecation") == "true"
+
+
 # ---------------------------------------------------------------------------
 # Auto fan trigger logic
+#
+# Phase 3 of the MLSS topology feature
+# (docs/superpowers/plans/2026-05-22-mlss-topology.md) moved the inline
+# fan switch out of log_data() into the per-type evaluator daemon
+# (mlss_monitor.effectors.evaluator). log_data() still runs the rule
+# evaluation so the legacy /api/fan/auto-status endpoint keeps
+# returning evidence, but no longer dispatches a switch() coroutine.
+# The asserts below count switch() dispatches, so the whole class is
+# skipped — equivalent coverage now lives in
+# tests/test_effector_evaluator.py::TestEvaluateOnceHubFan.
 # ---------------------------------------------------------------------------
 
+# inline fan loop removed; covered by evaluator tests now
+@pytest.mark.skip(
+    reason="inline fan loop removed; covered by "
+           "tests/test_effector_evaluator.py::TestEvaluateOnceHubFan",
+)
 class TestLogDataAutoFan:
     def _run_log_data(self, monkeypatch, temp, tvoc):
         import mlss_monitor.app as app_module

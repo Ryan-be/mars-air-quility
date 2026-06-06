@@ -1,0 +1,1751 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   MLSS — Topology view chrome (Phase 4 Task 4.4)
+   ----------------------------------------------------------------------------
+   Page-level layout grid + the three chrome bands (topbar / graph / status-
+   bar) + the slide-out side panel. The node cards, SVG canvas, sparklines,
+   and segmented AUTO/ON/OFF control live in their own modules and get added
+   in Phase 5/6. CSS tokens come from base.css (--color-* family); local
+   fallbacks let the file render usefully if it's loaded out of order.
+
+   Class prefix: tp- (Topology) — keeps every selector outside the
+   AstroUXDS rux-* namespace and outside the legacy gsb-/gu-/bk- prefixes
+   used by the global status bar, grow cards, and backup admin page.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Root grid: three rows stacked under the global status bar (56px) +
+   tab nav. The graph row expands to fill the remaining viewport height
+   so the pan/zoom canvas occupies the entire visible page.
+
+   page-content (in base.html) wraps every page with default padding;
+   we counter that with negative margins so the topology chrome can run
+   full-bleed to the viewport edges — the design treats this view as a
+   "console" rather than a regular padded page. */
+.tp-app {
+    display: grid;
+    grid-template-rows: 44px 1fr 24px;
+    height: calc(100vh - 56px - 60px);     /* viewport - status bar - tab nav */
+    margin: -16px;
+    background: var(--color-background-base-default, #101923);
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    overflow: hidden;
+}
+
+/* ────────────────────────────────── Topbar ──────────────────────────────── */
+
+.tp-topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    background: var(--color-background-base-header, #080c11);
+    border-bottom: 1px solid var(--color-border-interactive-muted, #2b659b);
+    font-size: 12px;
+    letter-spacing: .04em;
+}
+
+.tp-brand {
+    color: var(--color-status-normal, #56f000);
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+
+.tp-topbar-label {
+    color: var(--color-text-secondary, #b0bec5);
+    text-transform: uppercase;
+    letter-spacing: .12em;
+}
+
+/* ─── Telemetry topbar inner row (Phase 7) ──────────────────────────── */
+/* Lives inside `#tp-topbar-host`. Replaces the brand-only placeholder
+   painted by boot() with a flex row of brand + 6 stat cells + 2-3
+   action buttons. */
+.tp-topbar-inner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    padding: 0 4px;
+    font-size: 12px;
+    letter-spacing: .04em;
+    /* Inherits .tp-topbar background; no own bg so theme tokens stay
+       single-sourced. */
+}
+
+.tp-topbar-inner .tp-brand {
+    /* Brand cell — small adjustment over .tp-brand so the inner row's
+       gap stays tight without losing the prominence the brand needs. */
+    margin-right: 8px;
+}
+
+.tp-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 2px 8px;
+    border-left: 1px solid var(--color-background-surface-hover, #172635);
+    line-height: 1.1;
+    min-width: 64px;
+}
+
+.tp-stat:first-of-type {
+    border-left: none;
+}
+
+.tp-stat-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-stat-value {
+    font-family: 'Roboto Mono', monospace;
+    font-size: 13px;
+    color: var(--color-text-primary, #fff);
+    font-variant-numeric: tabular-nums;
+}
+
+.tp-topbar-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tp-topbar-btn {
+    appearance: none;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    color: var(--color-text-secondary, #b0bec5);
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .12s, color .12s, border-color .12s;
+}
+
+.tp-topbar-btn:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #fff);
+    border-color: var(--color-border-interactive-default, #4dacff);
+}
+
+.tp-topbar-btn[data-action="add-effector"] {
+    color: var(--color-status-normal, #56f000);
+    border-color: var(--color-status-normal, #56f000);
+}
+
+/* +/level%/− zoom widget. Sits between Recenter and Add Effector;
+   the buttons reuse .tp-topbar-btn so the visual language matches
+   the verb buttons either side, with .tp-zoom-widget-btn tightening
+   the padding for the single-glyph hit target. The level readout
+   uses tabular-nums so "100%" doesn't horizontally jiggle when the
+   operator crosses the 99→100% boundary. */
+.tp-zoom-widget {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 0;
+    /* Keep the widget visually grouped — gap:0 + matched borders
+       gives the operator the same "joined" feel as a button group. */
+}
+
+.tp-zoom-widget-btn {
+    /* Single-character glyphs (+ / −) don't need the wider
+       letter-spaced text padding the verb buttons have. */
+    padding: 4px 8px;
+    min-width: 26px;
+    font-size: 13px;
+    /* Drop the uppercase transform — + and − don't have a case. */
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.tp-zoom-widget .tp-zoom-level {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    padding: 0 8px;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-left: 0;
+    border-right: 0;
+    color: var(--color-text-primary, #fff);
+    font-family: 'Roboto Mono', monospace;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Add-effector modal (Phase 9)
+   ───────────────────────────────────────────────────────────────────────
+   Two-column-ish modal scaffold mirroring static/js/grow/components/
+   add-unit-modal.mjs but tailored to the larger picker payload (11
+   effector types + scope picker + two text inputs).
+   ═════════════════════════════════════════════════════════════════════ */
+
+.add-effector-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(8, 12, 17, .68);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.add-effector-box {
+    width: min(560px, 92vw);
+    max-height: 88vh;
+    overflow-y: auto;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .55);
+    color: var(--color-text-primary, #fff);
+    font-family: 'Roboto', system-ui, sans-serif;
+}
+
+.add-effector-head {
+    display: flex;
+    align-items: center;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--color-background-surface-hover, #172635);
+}
+
+.add-effector-head h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: .04em;
+}
+
+.add-effector-close {
+    margin-left: auto;
+    background: transparent;
+    border: 0;
+    color: var(--color-text-secondary, #b0bec5);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.add-effector-close:hover {
+    color: var(--color-text-primary, #fff);
+}
+
+.add-effector-body {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.add-effector-error {
+    background: rgba(255, 56, 56, .15);
+    border: 1px solid var(--color-status-critical, #ff3838);
+    color: var(--color-status-critical, #ff3838);
+    padding: 6px 10px;
+    border-radius: 3px;
+    font-size: 12px;
+}
+
+.add-effector-type,
+.add-effector-scope {
+    border: 1px solid var(--color-background-surface-hover, #172635);
+    border-radius: 3px;
+    padding: 8px 12px;
+    margin: 0;
+}
+
+.add-effector-type legend,
+.add-effector-scope legend {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+    padding: 0 4px;
+}
+
+.add-effector-type-row,
+.add-effector-scope-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    font-size: 12px;
+}
+
+.add-effector-type {
+    /* The 11-row picker reads more cleanly as a 2-column grid. */
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+}
+
+.add-effector-type legend {
+    grid-column: 1 / -1;
+}
+
+.add-effector-grow-row {
+    margin-top: 6px;
+    padding-left: 18px;
+    font-size: 12px;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.add-effector-grow-row.hidden {
+    display: none;
+}
+
+.add-effector-grow-row select {
+    margin-left: 6px;
+    background: var(--color-background-base-default, #101923);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    color: var(--color-text-primary, #fff);
+    padding: 3px 6px;
+    border-radius: 3px;
+}
+
+.add-effector-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.add-effector-field input {
+    background: var(--color-background-base-default, #101923);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    color: var(--color-text-primary, #fff);
+    padding: 6px 8px;
+    border-radius: 3px;
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: 'Roboto Mono', monospace;
+}
+
+.add-effector-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+.add-effector-foot button {
+    appearance: none;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    color: var(--color-text-primary, #fff);
+    border-radius: 3px;
+    padding: 6px 14px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 11px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .12s, border-color .12s;
+}
+
+.add-effector-foot button:hover {
+    background: var(--color-background-surface-hover, #172635);
+    border-color: var(--color-border-interactive-default, #4dacff);
+}
+
+.add-effector-foot button.primary {
+    background: var(--color-status-normal, #56f000);
+    color: #001a00;
+    border-color: var(--color-status-normal, #56f000);
+}
+
+.add-effector-foot button.primary:hover {
+    background: #6cff1a;
+    border-color: #6cff1a;
+}
+
+.add-effector-foot button:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+/* ─────────────────────────────────── Graph ──────────────────────────────── */
+
+.tp-graph {
+    position: relative;
+    overflow: hidden;
+    background: var(--color-background-base-default, #101923);
+    /* The dotted background is a hand-rendered alternative to the
+       prototype's tweaks-panel pattern picker. Hard-coded — the
+       picker UI itself was dropped per the spec. */
+    background-image:
+        radial-gradient(rgba(77, 172, 255, .08) 1px, transparent 1px);
+    background-size: 24px 24px;
+}
+
+.tp-graph-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* ───────────────────────────────── Statusbar ────────────────────────────── */
+
+.tp-statusbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--color-background-base-header, #080c11);
+    border-top: 1px solid var(--color-border-interactive-muted, #2b659b);
+    font-size: 11px;
+    letter-spacing: .04em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+/* Pill — used for the SSE connectivity indicator on the statusbar.
+   Background uses the existing chip-bg token so the green dot reads
+   as a positive cue against the dark chrome. */
+.tp-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--chip-bg, rgba(77, 172, 255, .12));
+    color: var(--color-status-normal, #56f000);
+    font-size: 11px;
+    letter-spacing: .04em;
+}
+
+/* Error variant — shown when /api/topology fails on first paint so
+   the operator gets a non-empty signal rather than a blank statusbar. */
+.tp-status-pill-err {
+    background: rgba(255, 56, 56, .15);
+    color: var(--color-status-critical, #ff3838);
+}
+
+/* ──────────────────────────────── Side panel ────────────────────────────── */
+
+/* The slide-out config panel anchored to the right viewport edge.
+   Phase 8 mounts the per-node configuration form here; today we only
+   own the chrome — open/close mechanics + populated panels arrive
+   later. The .hidden helper class (toggled by topology JS) flips the
+   transform; transition keeps the slide gesture smooth without
+   layout-thrashing the graph next door. */
+.tp-sidepanel {
+    position: fixed;
+    right: 0;
+    /* sits below the 56px global status bar; tab nav lives at the
+       top too so the side panel covers from below it to the
+       statusbar top edge. */
+    top: 56px;
+    bottom: 24px;
+    width: 380px;
+    padding: 16px;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border-left: 1px solid var(--color-border-interactive-muted, #2b659b);
+    box-shadow: -8px 0 32px rgba(0, 0, 0, .35);
+    overflow-y: auto;
+    transform: translateX(100%);
+    transition: transform .2s ease;
+    z-index: 50;
+}
+
+.tp-sidepanel:not(.hidden) {
+    transform: translateX(0);
+}
+
+/* ─────────────────────── Graph inner / pan-zoom wrapper ─────────────────── */
+
+/* The world wrapper — `transform: translate(x,y) scale(k)` is applied
+   inline by applyViewport(). This element sits inside .tp-graph (the
+   host) and contains both the SVG edge layer and the HTML node layer.
+   transform-origin is top-left (0 0) so the viewport coords map to
+   pixels directly. */
+.tp-graph-inner {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+/* SVG edge layer — sits ABOVE the host's dotted background, BELOW
+   the HTML nodes layer. overflow:visible lets edges that exit the
+   nominal SVG viewport still render (they're absolutely positioned
+   in world coords anyway). */
+.tp-graph-svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;          /* edges paint via overflow:visible */
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.tp-edges {
+    pointer-events: none;
+}
+
+.tp-edge {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.65;
+}
+
+/* Off-state edge — effector child is manually off (grey from
+   edgeColorFor). Dimmer than the default and stroked with a static
+   dash pattern so it reads as "disconnected / inactive" at a glance.
+   The legend "Edge · off" row uses the same class so the swatch and
+   the canvas stay in sync. */
+.tp-edge.tp-edge-off {
+    opacity: 0.35;
+    stroke-dasharray: 4 4;
+}
+
+/* Flow overlay — sits on top of the base path and animates its
+   dash-offset so the dashes appear to march from parent toward
+   child. Only rendered when the effector child is `state="on"`.
+   The legend "Edge · on / flowing" row uses the same class so the
+   swatch animates identically to the live canvas edges. */
+.tp-edge-flow {
+    fill: none;
+    stroke-linecap: round;
+    stroke-dasharray: 6 6;
+    stroke-width: 1.5;
+    animation: tp-edge-flow-march 1.6s linear infinite;
+}
+
+@keyframes tp-edge-flow-march {
+    to { stroke-dashoffset: -12; }
+}
+
+/* Respect prefers-reduced-motion — the operator can switch the
+   distracting marching dashes off at the OS level. The overlay
+   stays visible (so on-state is still distinguishable from off)
+   but the animation stops. */
+@media (prefers-reduced-motion: reduce) {
+    .tp-edge-flow { animation: none; }
+}
+
+/* HTML node layer — sits on top of the SVG. Each node card is
+   absolutely positioned via inline left/top set by renderGraph().
+   The translate(-50%, -50%) centres the card on its world position
+   so the auto-layout maths can pretend cards are point-like. */
+.tp-nodes-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: auto;
+}
+
+.tp-node {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    user-select: none;
+    cursor: grab;
+    will-change: transform;
+}
+
+.tp-node:active,
+.tp-node.dragging {
+    cursor: grabbing;
+    z-index: 10;
+}
+
+/* Cursor on the panning canvas itself. The SVG layer above is
+   pointer-events:none so the cursor falls through to the host. */
+.tp-graph {
+    cursor: grab;
+}
+
+.tp-graph.panning {
+    cursor: grabbing;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Floating Legend widget (Task E)
+   ───────────────────────────────────────────────────────────────────────
+   Anchored to the bottom-left of the .tp-graph host with 16px insets.
+   Visual language follows the topbar — semi-transparent dark surface,
+   subtle border, rounded corners, 12px body font. The swatches reuse
+   the canonical AstroUXDS-derived status-* tokens (rather than the
+   prototype's `--node-hub` / `--node-grow` / `--node-eff` which the
+   MLSS codebase doesn't declare); same colour everywhere they appear
+   on the canvas (card stripes, status pills, mode buttons).
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-legend {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    z-index: 5;
+    /* Match the topbar's surface treatment — translucent dark with
+       a subtle accent border. backdrop-filter is cheap enough on
+       modern hardware that the small blur keeps the dotted background
+       legible behind the panel without making the text fuzzy. */
+    background: rgba(8, 12, 17, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    padding: 10px 12px;
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    /* The operator drags the graph behind / around the legend; the
+       widget itself shouldn't intercept pan/zoom gestures. */
+    pointer-events: none;
+    user-select: none;
+}
+
+.tp-legend-header {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    color: var(--color-text-secondary, #b0bec5);
+    margin-bottom: 6px;
+}
+
+.tp-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
+}
+
+/* Visual gap between the kind rows (Hub / Grow / Effector) and the
+   edge rows (on / off) — mirrors the prototype's marginTop: 4 on the
+   first edge row. */
+.tp-legend-row.is-edge-group {
+    margin-top: 4px;
+}
+
+.tp-legend-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    border: 1px solid transparent;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Node-kind swatches — filled square in the kind's status colour with
+   a matching border so the swatch reads as solid. The token mapping
+   mirrors the per-card --node-color constants in hub-card.mjs,
+   topology-grow-card.mjs, effector-card.mjs. */
+.tp-legend-swatch-hub {
+    background: var(--color-status-standby, #2dccff);
+    border-color: var(--color-status-standby, #2dccff);
+}
+
+.tp-legend-swatch-grow {
+    background: var(--color-status-normal, #56f000);
+    border-color: var(--color-status-normal, #56f000);
+}
+
+.tp-legend-swatch-effector {
+    background: var(--color-status-serious, #ffb302);
+    border-color: var(--color-status-serious, #ffb302);
+}
+
+/* Edge swatch — wider than the node-kind swatches so the mini SVG
+   inside has room to show the stroke pattern + flow animation. No
+   border or background: the SVG paths inside (with classes
+   `.tp-edge` / `.tp-edge-flow` / `.tp-edge-off`) own the visual
+   identity, so the swatches stay pixel-identical to the live canvas
+   no matter how the edge CSS evolves. */
+.tp-legend-swatch.is-edge {
+    width: 24px;
+    height: 12px;
+    background: transparent;
+    border: none;
+}
+
+/* The mini SVG inside the edge swatches. Block layout so it doesn't
+   inherit inline-baseline alignment quirks; full size of the swatch. */
+.tp-legend-edge-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.tp-legend-label {
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-legend-hint {
+    margin-top: 6px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 9px;
+    letter-spacing: .05em;
+    color: var(--color-text-tertiary, #6b7d8d);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Floating Minimap widget (Task F)
+   ───────────────────────────────────────────────────────────────────────
+   Anchored to the bottom-right of the .tp-graph host with 16px insets —
+   mirrors the Legend's bottom-left positioning so the two floating
+   widgets bookend the canvas corners. Visual language matches the
+   Legend (semi-transparent dark surface, subtle accent border, rounded
+   corners, backdrop blur) so the two widgets read as a coherent pair.
+   Width/height match MINIMAP_W × MINIMAP_H from components/minimap.mjs
+   (180 × 120) — if those constants change there, mirror the change here.
+
+   pointer-events:auto + cursor:crosshair because the minimap intercepts
+   clicks for click-pan (its own handlers stopPropagation so the host's
+   pan handler doesn't also fire). The node dots and edges use the same
+   AstroUXDS-derived status-* tokens as the Legend swatches so the kind
+   colours stay consistent across all topology chrome. The viewport
+   indicator uses the standby (hub) blue at low opacity so it reads as
+   a focus overlay rather than competing with the kind dots.
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-minimap {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    width: 180px;
+    height: 120px;
+    z-index: 5;
+    background: rgba(8, 12, 17, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    /* Minimap intercepts clicks for the click-pan behaviour; the
+       internal handlers stopPropagation so the host's pan handler
+       doesn't also fire. */
+    pointer-events: auto;
+    cursor: crosshair;
+    user-select: none;
+    overflow: hidden;
+}
+
+.tp-minimap-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Edges are structural overview only — a faint constant-colour line
+   reads as "connectivity" without the per-effector colour noise the
+   main canvas edges carry. */
+.tp-minimap-edge {
+    stroke: var(--color-text-secondary, #b0bec5);
+    stroke-width: 0.5;
+    opacity: 0.4;
+    fill: none;
+}
+
+/* Base node-dot styling. The per-kind variants below override `fill`
+   so the dots colour-match the Legend swatches. */
+.tp-minimap-node {
+    fill: var(--color-text-secondary, #b0bec5);
+    stroke: none;
+}
+
+.tp-minimap-node-hub {
+    fill: var(--color-status-standby, #2dccff);
+}
+
+.tp-minimap-node-grow {
+    fill: var(--color-status-normal, #56f000);
+}
+
+.tp-minimap-node-effector {
+    fill: var(--color-status-serious, #ffb302);
+}
+
+/* Viewport indicator — a translucent blue rectangle tracking the main
+   canvas's pan + zoom. Reuses the standby (hub) blue at 10% fill so
+   the overlay reads as "current focus" without competing with the
+   kind dots. pointer-events:none lets click-to-pan still fire on the
+   underlying SVG when the operator clicks inside the indicator. */
+.tp-minimap-viewport {
+    fill: rgba(45, 204, 255, 0.10);
+    stroke: rgba(45, 204, 255, 0.5);
+    stroke-width: 1;
+    pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Node cards (Phase 6)
+   ───────────────────────────────────────────────────────────────────────
+   Shared card chrome + per-type left stripe colour. Hub / grow /
+   effector variants share most styling and only differ in the colour
+   driven by the local --node-color custom property set by each card
+   module. Cards sit absolutely inside .tp-nodes-layer (positioned by
+   .tp-node) and the transform: translate(-50%, -50%) on the parent
+   centres the card on its world position.
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-card {
+    position: relative;
+    background: var(--color-background-base-header, #080c11);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 3px;
+    padding: 10px 12px;
+    min-width: 180px;
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    font-size: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .4);
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.tp-card:hover {
+    border-color: var(--color-border-interactive-default, #4dacff);
+}
+
+/* Hub gets a wider min-width so the bigger telemetry tiles breathe. */
+.tp-card-hub {
+    min-width: 220px;
+}
+
+/* Left-edge type stripe — driven by each card's --node-color. */
+.tp-card-stripe {
+    position: absolute;
+    left: -1px;
+    top: -1px;
+    bottom: -1px;
+    width: 3px;
+    background: var(--node-color, var(--color-text-secondary));
+    border-top-left-radius: 3px;
+    border-bottom-left-radius: 3px;
+}
+
+/* Card header — title + sub-label + optional chip / cog. Flex row so
+   the chip / cog can sit on the right via margin-left:auto. */
+.tp-card-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.tp-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-primary, #fff);
+    letter-spacing: .01em;
+}
+
+.tp-card-sub {
+    font-size: 11px;
+    color: var(--color-text-secondary, #b0bec5);
+    flex: 1 1 100%;
+}
+
+/* Phase chip on grow cards (vegetative / flowering / etc). */
+.tp-chip-phase {
+    margin-left: auto;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+    background: var(--color-background-surface-default, #1b2d3e);
+    padding: 2px 6px;
+    border-radius: 2px;
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+}
+
+/* ─── Telemetry tiles (hub + grow) ──────────────────────────────────── */
+
+.tp-tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px 12px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-background-surface-hover, #172635);
+}
+
+.tp-tile-k {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-tile-v {
+    font-family: 'Roboto Mono', monospace;
+    font-size: 14px;
+    color: var(--color-text-primary, #fff);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.tp-tile-v small {
+    font-size: 9px;
+    color: var(--color-text-secondary, #b0bec5);
+    margin-left: 2px;
+    font-weight: 400;
+}
+
+/* ─── Sparkline (hub + grow) ────────────────────────────────────────── */
+
+.tp-spark {
+    width: 100%;
+    height: 24px;
+    display: block;
+    margin-top: 6px;
+}
+
+.tp-spark-line {
+    stroke: var(--node-color, var(--color-status-standby, #2dccff));
+    stroke-width: 1.2;
+    fill: none;
+}
+
+/* ─── Status pill (effector) ────────────────────────────────────────── */
+
+.tp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    padding: 1px 6px 1px 5px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, .05);
+    border: 1px solid currentColor;
+    white-space: nowrap;
+}
+
+.tp-pill-ball {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 6px currentColor;
+    display: inline-block;
+}
+
+.tp-pill-on    { color: var(--color-status-normal, #56f000); }
+.tp-pill-off   { color: var(--color-status-off, #a4abb6); }
+.tp-pill-auto  { color: var(--color-status-standby, #2dccff); }
+.tp-pill-fault { color: var(--color-status-critical, #ff3838); }
+
+/* Solid variant — used for the active ON state. Background fills with
+   the state colour, text flips to dark for contrast. */
+.tp-pill-solid {
+    background: currentColor;
+}
+
+.tp-pill-solid .tp-pill-label {
+    color: #001a00;
+}
+
+.tp-pill-solid .tp-pill-ball {
+    background: rgba(0, 0, 0, .7);
+    box-shadow: none;
+}
+
+/* ─── Effector status row ─────────────────────────────────────────── */
+
+.tp-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+}
+
+.tp-effector-role {
+    font-family: 'Roboto Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+/* ─── AUTO / ON / OFF segmented control ───────────────────────────── */
+
+.tp-modebar {
+    display: flex;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-background-surface-hover, #172635);
+    gap: 4px;
+}
+
+.tp-modebtn {
+    flex: 1;
+    appearance: none;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 2px;
+    color: var(--color-text-secondary, #b0bec5);
+    font-family: 'Roboto Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    padding: 5px 0;
+    cursor: pointer;
+    transition: background .08s, color .08s, border-color .08s;
+}
+
+.tp-modebtn:hover {
+    background: var(--color-background-surface-selected, #253f55);
+    color: var(--color-text-primary, #fff);
+}
+
+/* Active states — the button matching the current mode lights up in
+   that mode's status colour. Dark text for contrast on the bright fill. */
+.tp-modebtn.active[data-mode="auto"] {
+    background: var(--color-status-standby, #2dccff);
+    border-color: var(--color-status-standby, #2dccff);
+    color: #001528;
+}
+
+.tp-modebtn.active[data-mode="on"] {
+    background: var(--color-status-normal, #56f000);
+    border-color: var(--color-status-normal, #56f000);
+    color: #001a00;
+}
+
+.tp-modebtn.active[data-mode="off"] {
+    background: var(--color-status-off, #a4abb6);
+    border-color: var(--color-status-off, #a4abb6);
+    color: #1a1a1a;
+}
+
+
+/* ─── Side panel content (Phase 8) ─────────────────────────────────────── */
+/* The side panel's chrome (positioning + slide animation) lives further
+   up the file (.tp-sidepanel rule); these rules style the contents
+   added in Phase 8: header, body sections, kv grids, mode bar reuse,
+   power slider, belongs-to picker, schedule grid, and the per-kind
+   sections (Plant, Live sensors, Linked effectors on grow; Room
+   sensors, Coordination, Subsystems on hub). */
+
+.tp-sidepanel-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 4px 12px 4px;
+    border-bottom: 1px solid var(--color-background-surface-hover, #172635);
+    margin-bottom: 12px;
+}
+
+.tp-sidepanel-titlebox {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.tp-sidepanel-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text-primary, #ffffff);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tp-sidepanel-sub {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-sidepanel-close {
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    width: 28px;
+    height: 28px;
+    line-height: 1;
+    font-size: 18px;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+.tp-sidepanel-close:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
+    border-color: var(--color-border-interactive-muted, #2b659b);
+}
+
+.tp-sidepanel-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* Sections (Mode / Power / Hardware / Belongs to / Schedule etc.). */
+.tp-sect {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tp-sect-h {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+    font-weight: 600;
+}
+
+/* Key-value grid used by Hardware (effector), Plant + Live sensors
+   (grow), Room sensors + Subsystems (hub). Two columns; key left,
+   value right. */
+.tp-kv-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    font-size: 12px;
+}
+
+.tp-kv-k {
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-kv-v {
+    color: var(--color-text-primary, #ffffff);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Power slider row. */
+.tp-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.tp-power-slider {
+    flex: 1 1 auto;
+}
+
+.tp-slider-value {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11px;
+    color: var(--color-text-primary, #ffffff);
+    min-width: 40px;
+    text-align: right;
+}
+
+/* Belongs-to chip — read-only display of the connected parent. The
+ * earlier picker rendered every candidate as a clickable button; the
+ * affordance moved out of the side panel because re-parenting is an
+ * admin-flow concern, not part of "view this effector". The chip keeps
+ * the same swatch + label vocabulary so the visual language stays
+ * consistent with the Linked-effectors rows on the grow panel. */
+.tp-belongs-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--color-background-surface-hover, #172635);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--color-text-primary, #ffffff);
+    font-size: 12px;
+}
+
+.tp-belongs-chip-unassigned {
+    opacity: 0.6;
+    font-style: italic;
+}
+
+.tp-target-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--color-text-secondary, #b0bec5);
+    flex: 0 0 auto;
+}
+
+.tp-target-swatch-hub      { background: var(--color-status-standby, #2dccff); }
+.tp-target-swatch-grow     { background: var(--color-status-normal, #56f000); }
+.tp-target-swatch-effector { background: var(--color-status-serious, #ffb302); }
+
+.tp-target-lbl {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tp-target-sub {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+/* Schedule grid placeholder (24 cells + 5 axis labels + v2 marker). */
+.tp-sched-grid {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 2px;
+}
+
+.tp-sched-cell {
+    height: 16px;
+    background: var(--color-background-surface-hover, #172635);
+    border-radius: 1px;
+}
+
+.tp-sched-axis {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10px;
+    color: var(--color-text-secondary, #b0bec5);
+    margin-top: 4px;
+}
+
+.tp-coming-v2 {
+    font-size: 10px;
+    color: var(--color-text-tertiary, #6b7d8d);
+    font-style: italic;
+    margin-top: 6px;
+    display: block;
+}
+
+/* Linked effectors block on the grow panel. */
+.tp-linked-effectors {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tp-linked-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 10px;
+    background: var(--color-background-surface-hover, #172635);
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.tp-linked-empty {
+    padding: 10px;
+    font-size: 11px;
+    color: var(--color-text-tertiary, #6b7d8d);
+    text-align: center;
+}
+
+/* "View full grow page" anchor. */
+.tp-view-grow-link {
+    display: inline-block;
+    padding: 8px 12px;
+    background: var(--color-background-surface-hover, #172635);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    color: var(--color-text-primary, #ffffff);
+    border-radius: 4px;
+    text-decoration: none;
+    font-size: 12px;
+    text-align: center;
+}
+
+.tp-view-grow-link:hover {
+    border-color: var(--color-status-normal, #56f000);
+}
+
+/* Coordination notes paragraph on the hub panel. */
+.tp-coord-notes {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+/* ─── Side-panel density polish ──────────────────────────────────────── */
+/* Operator-feedback fixes — bring panel content closer to the prototype
+   density. The selectors below all carry .tp- prefixes so they don't
+   collide with any of the shared component CSS. */
+
+/* Bigger Mode bar on the panel (vs the compact on-card variant). The
+   on-card bar uses .tp-modebar at ~18px button height; the panel's
+   version doubles that so the operator can tap the segments cleanly. */
+.tp-sect-mode .tp-modebar.tp-panel-modebar {
+    gap: 4px;
+}
+
+.tp-sect-mode .tp-modebar.tp-panel-modebar button {
+    padding: 10px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+/* "Last reading: 100%" copy under the Power slider. */
+.tp-power-last-known {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--color-text-tertiary, #6b7d8d);
+    margin-top: 2px;
+}
+
+/* Why? section — decision pill + reason list + timestamp. */
+.tp-why-section .tp-why-decision {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: var(--color-background-surface-hover, #172635);
+}
+
+.tp-why-section .tp-why-decision[data-state="on"] {
+    color: var(--color-status-normal, #56f000);
+    border-left: 3px solid var(--color-status-normal, #56f000);
+}
+
+.tp-why-section .tp-why-decision[data-state="off"] {
+    color: var(--color-text-secondary, #b0bec5);
+    border-left: 3px solid var(--color-status-off, #9ea7ad);
+}
+
+.tp-why-section .tp-why-decision[data-state="manual"],
+.tp-why-section .tp-why-decision[data-state="pending"] {
+    color: var(--color-text-secondary, #b0bec5);
+    border-left: 3px solid var(--color-border-interactive-muted, #2b659b);
+}
+
+.tp-why-reasons {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tp-why-reason {
+    display: grid;
+    grid-template-columns: 16px auto 1fr;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-why-mark {
+    color: var(--color-text-tertiary, #6b7d8d);
+    text-align: center;
+}
+
+.tp-why-reason-fired .tp-why-mark {
+    color: var(--color-status-normal, #56f000);
+}
+
+.tp-why-rule {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    color: var(--color-text-primary, #ffffff);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+}
+
+.tp-why-detail {
+    color: var(--color-text-secondary, #b0bec5);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tp-why-evaluated-at {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--color-text-tertiary, #6b7d8d);
+}
+
+/* Plant chip on the grow panel (mirrors the on-card species chip). */
+.tp-plant-chip {
+    display: inline-block;
+    padding: 3px 8px;
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-status-normal, #56f000);
+    border: 1px solid var(--color-status-normal, #56f000);
+    border-radius: 12px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+}
+
+/* Soil moisture sparkline container on the grow panel. */
+.tp-grow-soil-spark {
+    margin-top: 6px;
+    width: 100%;
+}
+
+/* Pill-styled subsystems values on the hub panel. */
+.tp-subsystems-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--color-background-surface-hover, #172635);
+    text-align: center;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-weight: 600;
+}
+
+.tp-subsystems-pill[data-pill="active"] {
+    color: var(--color-status-normal, #56f000);
+}
+
+/* Recent activity breadcrumb on the hub panel. */
+.tp-recent-activity {
+    font-size: 11px;
+    color: var(--color-text-secondary, #b0bec5);
+    line-height: 1.5;
+}
+
+/* Danger zone — Delete effector button on the bottom of the effector
+   panel. The button uses a critical-red colour so the operator visually
+   distinguishes it from the other buttons in the panel. */
+.tp-danger-zone {
+    border-top: 1px solid var(--color-background-surface-hover, #172635);
+    padding-top: 14px;
+    margin-top: 10px;
+}
+
+.tp-delete-effector-btn {
+    width: 100%;
+    padding: 10px 14px;
+    background: transparent;
+    color: var(--color-status-critical, #ff3b3b);
+    border: 1px solid var(--color-status-critical, #ff3b3b);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tp-delete-effector-btn:hover {
+    background: rgba(255, 59, 59, 0.1);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Display options dropdown (Task G + Task H)
+   ───────────────────────────────────────────────────────────────────────
+   The panel was originally a floating bottom-right widget (Task G). Task
+   H moved it into a topbar dropdown anchored to the ⚙ Display options
+   button between Re-arrange and Recenter — operator feedback was that
+   the floating placement "felt randomly plonked there." The cell
+   wrapper `.tp-display-options-cell` carries `position: relative` so
+   the absolutely-positioned `.tp-display-dropdown` anchors to the
+   button rather than the whole topbar.
+
+   Visual language mirrors the legend + minimap (translucent dark
+   surface, subtle accent border, rounded corners, backdrop blur) so
+   all three on-canvas chrome widgets read as a coherent set. The
+   segmented controls + pill toggles follow the prototype's
+   `__TWEAKS_STYLE` but swap the warm cream backgrounds for MLSS
+   dark-mode tokens.
+   ═════════════════════════════════════════════════════════════════════ */
+
+/* Cell that owns the ⚙ button + dropdown — position: relative anchors
+   the absolutely-positioned dropdown to the button rather than the
+   topbar root. */
+.tp-display-options-cell {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+}
+
+/* Button label/icon spacing — the cog icon sits flush against the
+   "Display options" verb. */
+.tp-display-options-icon {
+    margin-right: 6px;
+}
+
+/* Dropdown container — anchored below the button, left-aligned. The
+   hidden attribute drives initial / closed state; once visible, the
+   inner `.tp-display-panel` rule paints the surface. */
+.tp-display-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 6px;
+    z-index: 50;
+}
+
+.tp-display-dropdown[hidden] {
+    display: none;
+}
+
+.tp-display-panel {
+    width: 280px;
+    max-height: calc(100vh - 80px);
+    display: flex;
+    flex-direction: column;
+    background: rgba(8, 12, 17, 0.92);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    font-size: 11.5px;
+    line-height: 1.4;
+    user-select: none;
+    overflow: hidden;
+}
+
+.tp-display-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+}
+
+.tp-display-panel-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-display-panel-body {
+    padding: 2px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+.tp-display-panel-section {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--color-text-secondary, #b0bec5);
+    padding: 10px 0 0;
+}
+
+.tp-display-panel-section:first-child {
+    padding-top: 0;
+}
+
+.tp-display-panel-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Horizontal variant — used by toggle rows where the label + pill sit
+   side-by-side rather than stacked. */
+.tp-display-panel-row-h {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.tp-display-panel-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: var(--color-text-secondary, #b0bec5);
+    font-weight: 500;
+}
+
+.tp-display-panel-val {
+    color: var(--color-text-tertiary, #6b7d8d);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Segmented control — flex strip of buttons. Active state lights up
+   the matching button via data-active="1"; the others stay flush
+   with the strip background. */
+.tp-display-panel-seg {
+    display: flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.2);
+    gap: 2px;
+}
+
+.tp-display-panel-seg-btn {
+    appearance: none;
+    flex: 1;
+    padding: 4px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    font: inherit;
+    font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    transition: background .12s, color .12s;
+}
+
+.tp-display-panel-seg-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-display-panel-seg-btn[data-active="1"] {
+    background: var(--color-background-surface-default, #1b2d3e);
+    color: var(--color-text-primary, #ffffff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .24);
+}
+
+/* Pill toggle — 32×18 button with a sliding knob. Green accent on
+   data-on="1" matches the status-normal token used elsewhere for "on"
+   affordances. */
+.tp-display-panel-toggle-btn {
+    appearance: none;
+    position: relative;
+    width: 32px;
+    height: 18px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.15);
+    transition: background .15s;
+    cursor: pointer;
+    padding: 0;
+    flex: 0 0 auto;
+}
+
+.tp-display-panel-toggle-btn[data-on="1"] {
+    background: var(--color-status-normal, #56f000);
+}
+
+.tp-display-panel-toggle-btn i {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: transform .15s;
+}
+
+.tp-display-panel-toggle-btn[data-on="1"] i {
+    transform: translateX(14px);
+}
+
+/* ─── Tweak reactions on .tp-graph ───────────────────────────────── */
+/* Each setting reflects into the graph host as a data-attribute; the
+   rules below react to those attributes WITHOUT a full re-render. The
+   edgeStyle change DOES need a graph re-render (the path string is
+   JS-computed, not a CSS rule) — page.mjs::_applyTweaks handles that. */
+
+/* Background variants — replace the default radial-dots pattern from
+   the .tp-graph rule above with whichever pattern the operator picks. */
+.tp-graph[data-background="dots"] {
+    background-image: radial-gradient(rgba(77, 172, 255, .08) 1px,
+                                      transparent 1px);
+    background-size: 24px 24px;
+}
+
+.tp-graph[data-background="grid"] {
+    background-image:
+        linear-gradient(rgba(77, 172, 255, .06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 172, 255, .06) 1px,
+                         transparent 1px);
+    background-size: 24px 24px;
+}
+
+.tp-graph[data-background="grid-fine"] {
+    background-image:
+        linear-gradient(rgba(77, 172, 255, .04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 172, 255, .04) 1px,
+                         transparent 1px);
+    background-size: 12px 12px;
+}
+
+.tp-graph[data-background="stars"] {
+    background-image: radial-gradient(rgba(255, 255, 255, .10) 0.5px,
+                                      transparent 0.5px);
+    background-size: 32px 32px;
+}
+
+.tp-graph[data-background="base"] {
+    background-image: none;
+}
+
+/* Density — compact mode trims card padding so more nodes fit on
+   screen at once. Only the cards are touched; the corner widgets stay
+   their normal size. */
+.tp-graph[data-density="compact"] .tp-card {
+    padding: 6px 8px;
+    font-size: 11px;
+}
+
+.tp-graph[data-density="compact"] .tp-card-title {
+    font-size: 12px;
+}
+
+/* Card style — solid fills the card background with the surface token;
+   outline keeps the existing semi-translucent header colour. The
+   default .tp-card rule already paints background-base-header, so the
+   outline state is the no-op default; solid mode swaps in the brighter
+   surface token. */
+.tp-graph[data-card-style="solid"] .tp-card {
+    background: var(--color-background-surface-default, #1b2d3e);
+}
+
+.tp-graph[data-card-style="outline"] .tp-card {
+    background: var(--color-background-base-header, #080c11);
+}
+
+/* Live feel — heavier stroke widths on edges. The default .tp-edge
+   rule paints stroke-width:1.5 (set inline by graph.mjs). These
+   rules override per `liveFeel` so the operator can dial in subtle /
+   medium / heavy. !important is necessary because graph.mjs sets the
+   stroke-width via setAttribute, which would otherwise win the
+   specificity tie. */
+.tp-graph[data-live-feel="subtle"] .tp-edge,
+.tp-graph[data-live-feel="subtle"] .tp-edge-flow {
+    stroke-width: 1 !important;
+}
+
+.tp-graph[data-live-feel="medium"] .tp-edge,
+.tp-graph[data-live-feel="medium"] .tp-edge-flow {
+    stroke-width: 1.5 !important;
+}
+
+.tp-graph[data-live-feel="heavy"] .tp-edge,
+.tp-graph[data-live-feel="heavy"] .tp-edge-flow {
+    stroke-width: 2.5 !important;
+}
