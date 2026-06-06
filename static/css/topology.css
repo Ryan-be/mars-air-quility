@@ -582,28 +582,6 @@
     border: 1px solid var(--color-border-interactive-muted, #2b659b);
 }
 
-/* Admin cog on effector cards — small ghost button. */
-.tp-card-cog {
-    margin-left: auto;
-    background: transparent;
-    border: 1px solid var(--color-border-interactive-muted, #2b659b);
-    color: var(--color-text-secondary, #b0bec5);
-    width: 22px;
-    height: 22px;
-    border-radius: 2px;
-    cursor: pointer;
-    font-size: 13px;
-    line-height: 1;
-    padding: 0;
-    transition: background .12s, color .12s, border-color .12s;
-}
-
-.tp-card-cog:hover {
-    background: var(--color-background-surface-hover, #172635);
-    color: var(--color-text-primary, #fff);
-    border-color: var(--color-border-interactive-default, #4dacff);
-}
-
 /* ─── Telemetry tiles (hub + grow) ──────────────────────────────────── */
 
 .tp-tiles {

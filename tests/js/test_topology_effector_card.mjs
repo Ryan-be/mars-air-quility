@@ -6,7 +6,8 @@
  * to POST /api/effectors/<id>/state. Tests cover:
  *
  *   * Structure — div.tp-card.tp-card-effector with header, status
- *     pill row, mode-bar, and an admin cog (admin-only).
+ *     pill row, and mode-bar. No icons or admin cog; the side panel
+ *     opens via the regular card-body click handler in page.mjs.
  *   * AUTO/ON/OFF — clicking each button fires `onMode(id, mode)`.
  *   * Drag-vs-click — the button's mousedown + click both call
  *     `stopPropagation` so the wrapping node-drag handler doesn't
@@ -88,21 +89,25 @@ test("effector card: current mode button has aria-pressed=true and .active class
 });
 
 
-test("effector card: admin cog hidden by default, shown when isAdmin", () => {
+test("effector card: never renders an admin cog (even if isAdmin is passed)", () => {
+  // The cog used to live in the card header but the side panel now
+  // opens via the regular card-body click in page.mjs, so the cog is
+  // gone. We still assert the no-cog invariant for any caller that
+  // passes the now-ignored isAdmin option — keeps the no-side-effect
+  // guarantee documented at the contract level.
   const dom = _newDom();
   const viewer = renderEffectorCard(sampleEffector, dom.window.document, {});
-  assert.equal(
-    viewer.querySelector('[data-action="open-config"]'),
-    null,
-    "viewer should see no admin cog",
-  );
-  const admin = renderEffectorCard(
+  assert.equal(viewer.querySelector(".tp-card-cog"), null,
+    "viewer card has no cog");
+  assert.equal(viewer.querySelector('[data-action="open-config"]'), null,
+    "viewer card has no open-config target");
+  const adminFlagged = renderEffectorCard(
     sampleEffector, dom.window.document, { isAdmin: true },
   );
-  assert.ok(
-    admin.querySelector('[data-action="open-config"]'),
-    "admin should see the cog button",
-  );
+  assert.equal(adminFlagged.querySelector(".tp-card-cog"), null,
+    "admin-flagged card still has no cog");
+  assert.equal(adminFlagged.querySelector('[data-action="open-config"]'), null,
+    "admin-flagged card has no open-config target");
 });
 
 

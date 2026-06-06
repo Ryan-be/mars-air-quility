@@ -14,7 +14,6 @@
  *     <div class="tp-card-head">
  *       <div class="tp-card-title">Room fan</div>
  *       <div class="tp-card-sub">fan</div>
- *       <button data-action="open-config">⚙</button>   ← admin only
  *     </div>
  *     <div class="tp-status-row">
  *       <span class="tp-pill tp-pill-…">…</span>
@@ -31,10 +30,6 @@
  * the wrapping `.tp-node` drag handler doesn't fire when the operator
  * clicks ON/OFF. Without this, every mode-change would also count as
  * a node-drag and the page would re-render mid-click.
- *
- * Admin cog button only renders when `isAdmin === true`; it surfaces
- * an explicit data-action="open-config" target so the Phase 8 side
- * panel can hook in.
  */
 
 import { renderEffectorStatusPill } from "./effector-status-pill.mjs";
@@ -71,12 +66,10 @@ function _statusLabel(node) {
  * @param {(id: string, mode: string) => void} [options.onMode]
  *        Click handler for AUTO/ON/OFF. Wired to the page-level
  *        setEffectorState API call by page.mjs.
- * @param {boolean} [options.isAdmin]  Show the admin cog when true.
  * @returns {HTMLDivElement}
  */
 export function renderEffectorCard(node, doc = document, options = {}) {
   const onMode = options.onMode || (() => {});
-  const isAdmin = !!options.isAdmin;
 
   const card = doc.createElement("div");
   card.className = "tp-card tp-card-effector";
@@ -87,7 +80,7 @@ export function renderEffectorCard(node, doc = document, options = {}) {
   stripe.className = "tp-card-stripe";
   card.appendChild(stripe);
 
-  // Header: title + effector_type sub-label + (admin only) cog.
+  // Header: title + effector_type sub-label.
   const head = doc.createElement("div");
   head.className = "tp-card-head";
 
@@ -101,34 +94,6 @@ export function renderEffectorCard(node, doc = document, options = {}) {
     sub.className = "tp-card-sub";
     sub.textContent = node.effector_type;
     head.appendChild(sub);
-  }
-
-  if (isAdmin) {
-    const cog = doc.createElement("button");
-    cog.type = "button";
-    cog.className = "tp-card-cog";
-    cog.dataset.action = "open-config";
-    cog.dataset.nodeId = node.id;
-    cog.setAttribute("aria-label", "Configure effector");
-    cog.textContent = "⚙";
-    // Same propagation guards as the mode-bar buttons — the cog
-    // shouldn't trigger the node drag.
-    cog.addEventListener("mousedown", (ev) => { ev.stopPropagation(); });
-    cog.addEventListener("click", (ev) => {
-      // stopPropagation prevents the wrapping .tp-node click handler
-      // from firing AND being interpreted as a "click vs drag" → the
-      // page boot's onClick(nodeId) would otherwise also open the
-      // panel via the regular node-select path. We fire a typed
-      // custom event so the page-level listener can resolve the
-      // effector id without leaking a callback into the card module.
-      ev.stopPropagation();
-      const evt = new (doc.defaultView || window).CustomEvent(
-        "topology-open-config",
-        { bubbles: true, detail: { nodeId: node.id } },
-      );
-      cog.dispatchEvent(evt);
-    });
-    head.appendChild(cog);
   }
 
   card.appendChild(head);

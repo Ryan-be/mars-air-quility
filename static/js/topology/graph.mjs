@@ -249,10 +249,8 @@ function _renderCardForNode(node, doc, handlers) {
     return cardRenderers.grow(node, history, doc);
   }
   if (node.kind === "effector" && cardRenderers.effector) {
-    const isAdmin = (doc.body && doc.body.dataset && doc.body.dataset.role === "admin");
     return cardRenderers.effector(node, doc, {
       onMode: handlers.onMode || (() => {}),
-      isAdmin,
     });
   }
   return null;
@@ -414,9 +412,8 @@ export function setupNodeDrag({
   let dragState = null;
   nodeEl.addEventListener("mousedown", (ev) => {
     // Don't drag when the mousedown landed on a button inside the
-    // card (AUTO/ON/OFF segments, admin cog). Those handlers
-    // stopPropagation themselves but the closest-check is a safety
-    // net.
+    // card (AUTO/ON/OFF segments). Those handlers stopPropagation
+    // themselves but the closest-check is a safety net.
     if (ev.target.closest("button")) return;
     if (ev.button !== 0) return;
     // Block the wrapping pan handler — we own this drag.

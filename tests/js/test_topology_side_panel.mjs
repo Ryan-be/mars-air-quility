@@ -2,10 +2,9 @@
  * Tests for the topology side panel (Phase 8).
  *
  * The side panel is the slide-out config surface anchored to the right
- * edge of the /controls viewport. Clicking a node in the graph (or the
- * admin cog on an effector card) opens the panel populated with the
- * selected node's configuration. The panel switches its rendered content
- * on `node.kind` (hub / grow / effector).
+ * edge of the /controls viewport. Clicking a node in the graph opens
+ * the panel populated with the selected node's configuration. The panel
+ * switches its rendered content on `node.kind` (hub / grow / effector).
  *
  * Task 8.1 covers the open/close mechanics + the close × button.
  * Tasks 8.2-8.5 cover the per-node-kind sections (asserted below in
@@ -657,10 +656,17 @@ test("hub panel: Subsystems block counts grows / effectors / active", () => {
 });
 
 
-// ─── Task 8.6 — Admin cog opens panel for that effector ────────────────
+// ─── Side panel opens via the regular card-body click ──────────────────
 
 
-test("boot: clicking the admin cog on an effector card opens the side panel", async () => {
+test("boot: effector cards no longer render an admin cog", async () => {
+  // The cog used to live on the effector card and dispatch a
+  // topology-open-config custom event the page boot listened for.
+  // It was the only icon on any card and was redundant with the
+  // page-level node-click handler that opens the side panel via
+  // state.selectedNodeId — clicking the card body already opens the
+  // panel. We removed the cog (and its CSS/listener) for consistency
+  // with hub-card + topology-grow-card, neither of which has one.
   const dom = _bootDom("admin");
   await boot({ fetchFn: _mockFetch({
     hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
@@ -673,49 +679,16 @@ test("boot: clicking the admin cog on an effector card opens the side panel", as
     layout: {},
   }) });
   const doc = dom.window.document;
-  const cog = doc.querySelector(
-    ".tp-node[data-node-id='effector:42'] [data-action='open-config']",
+  const nodeEl = doc.querySelector(".tp-node[data-node-id='effector:42']");
+  assert.ok(nodeEl, "effector node mounted in graph");
+  assert.equal(
+    nodeEl.querySelector(".tp-card-cog"), null,
+    "admin-mode boot must NOT render an admin cog on the effector card",
   );
-  assert.ok(cog, "admin cog button is present on the effector card");
-  cog.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  // Panel host now holds a visible panel for effector:42.
-  const aside = doc.querySelector("#tp-sidepanel-host aside.tp-sidepanel");
-  assert.ok(aside);
-  assert.ok(!aside.classList.contains("hidden"),
-    "panel is visible after cog click");
-  assert.equal(aside.dataset.nodeId, "effector:42",
-    "panel tracks the cog's effector id");
-});
-
-
-test("boot: admin cog click does NOT trigger a node drag", async () => {
-  // The card-level handler stopPropagation()'s the cog click; this
-  // boot-level test confirms the wrapping setupNodeDrag handler
-  // doesn't fire either — i.e. the mousedown propagation guard is
-  // honoured all the way up to the .tp-node element.
-  const dom = _bootDom("admin");
-  await boot({ fetchFn: _mockFetch({
-    hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
-    grows: [],
-    effectors: [{
-      id: "effector:99", kind: "effector", parent: "hub",
-      label: "X", effector_type: "fan",
-      mode: "auto", current_state: "off", is_enabled: 1,
-    }],
-    layout: {},
-  }) });
-  const doc = dom.window.document;
-  const nodeEl = doc.querySelector(".tp-node[data-node-id='effector:99']");
-  let nodeDragFired = false;
-  // Spy: wrap the existing mousedown listener invocation by adding a
-  // capture-phase listener BEFORE the node-drag handler. If the cog
-  // button propagates, our spy fires — but the cog handler should
-  // stopPropagation so nothing reaches the spy.
-  nodeEl.addEventListener("mousedown", () => { nodeDragFired = true; });
-  const cog = nodeEl.querySelector("[data-action='open-config']");
-  cog.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true }));
-  assert.equal(nodeDragFired, false,
-    "node-level mousedown handler must NOT fire when the cog is pressed");
+  assert.equal(
+    nodeEl.querySelector('[data-action="open-config"]'), null,
+    "no open-config target should be present",
+  );
 });
 
 
