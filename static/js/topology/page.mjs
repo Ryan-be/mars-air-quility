@@ -272,7 +272,6 @@ export async function boot({ fetchFn = fetch } = {}) {
           mountSidePanel();
         },
         onModeChange: _onMode,
-        onReparent: _onReparent,
         onDelete: _onDelete,
       },
     });
@@ -412,51 +411,11 @@ export async function boot({ fetchFn = fetch } = {}) {
     mountSidePanel();
   };
 
-  /**
-   * Re-parent an effector — Phase 8 Task 8.3. Maps the panel's
-   * `(effectorId, newParentId)` callback into a PATCH on
-   * /api/effectors/<id>. Returns `{error}` on a server 400 so the
-   * panel can inline-surface it (e.g. scope incompatibility).
-   *
-   * The optimistic local update mirrors _onMode's pattern: flip the
-   * store node's `parent`, re-mount graph + topbar + panel so the
-   * edges + the Belongs-to selection both reflect the new state.
-   */
-  const _onReparent = async (effectorId, newParentId) => {
-    const numericId = parseInt(effectorId.split(":")[1], 10);
-    const body = newParentId === "hub"
-      ? { scope: "hub", grow_unit_id: null }
-      : {
-        scope: "grow_unit",
-        grow_unit_id: parseInt(newParentId.split(":")[1], 10),
-      };
-    const resp = await fetchFn(`/api/effectors/${numericId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (resp.status === 400) {
-      let serverMsg;
-      try {
-        const j = await resp.json();
-        serverMsg = j.error || j.detail;
-      } catch (_e) { /* ignore */ }
-      return { error: serverMsg
-        || "That effector type can't be assigned to this scope." };
-    }
-    if (!resp.ok) {
-      return { error: `Server returned HTTP ${resp.status}.` };
-    }
-    // Optimistic local update.
-    const eff = store.effectorById[effectorId];
-    if (eff) eff.parent = newParentId;
-    const storeNode = store.nodes.find((n) => n.id === effectorId);
-    if (storeNode) storeNode.parent = newParentId;
-    mountGraph();
-    mountTopbar();
-    mountSidePanel();
-    return { ok: true };
-  };
+  // Re-parent: the panel's Belongs-to picker that used to drive a
+  // PATCH /api/effectors/<id> has been replaced with a read-only
+  // chip showing only the connected parent. The server-side endpoint
+  // stays — only the UI handle has gone away — so dropping the
+  // _onReparent helper here keeps the boot wiring honest.
 
   // Card renderers — loaded lazily so the boot still works if Phase 5
   // ships before Phase 6. Failed imports leave the cards as empty

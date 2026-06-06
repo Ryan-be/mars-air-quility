@@ -296,174 +296,73 @@ test("effector panel: Hardware section surfaces effector_type, kasa_host, protoc
 });
 
 
-// ─── Task 8.3 — Effector panel: Belongs-to (re-parent) picker ──────────
+// ─── Belongs-to chip — read-only display of the connected parent ───────
 
 
-test("effector panel: Belongs-to picker lists hub + every grow as candidates", () => {
+test("effector panel: Belongs-to chip renders ONLY the connected parent", () => {
   const dom = _newDom();
   const grow1 = { ...sampleGrow };
   const grow2 = { ...sampleGrow, id: "grow:2", label: "Grow #2" };
-  const el = renderSidePanel({
-    node: sampleEffector, allNodes: [sampleHub, grow1, grow2, sampleEffector],
-    doc: dom.window.document, isAdmin: true, callbacks: {},
-  });
-  // Buttons inside the .tp-target-pick section.
-  const pick = el.querySelector(".tp-target-pick");
-  assert.ok(pick, "panel contains a .tp-target-pick block");
-  const targets = pick.querySelectorAll("[data-parent-id]");
-  // Hub + 2 grows = 3 candidates.
-  assert.equal(targets.length, 3,
-    `expected 3 candidate parents (hub + 2 grows), got ${targets.length}`);
-  const ids = Array.from(targets).map((t) => t.dataset.parentId);
-  assert.ok(ids.includes("hub"));
-  assert.ok(ids.includes("grow:1"));
-  assert.ok(ids.includes("grow:2"));
-});
-
-
-test("effector panel: current parent is marked as the selected target", () => {
-  const dom = _newDom();
-  const grow1 = { ...sampleGrow };
-  const el = renderSidePanel({
-    node: sampleEffector,  // parent=hub
-    allNodes: [sampleHub, grow1, sampleEffector],
-    doc: dom.window.document, isAdmin: true, callbacks: {},
-  });
-  const hubBtn = el.querySelector(".tp-target-pick [data-parent-id='hub']");
-  assert.ok(hubBtn.classList.contains("selected") ||
-            hubBtn.getAttribute("aria-pressed") === "true",
-    "current parent (hub) is marked as selected");
-});
-
-
-test("effector panel: clicking a candidate fires onReparent(id, newParentId)", () => {
-  const dom = _newDom();
-  const grow1 = { ...sampleGrow };
-  const calls = [];
+  // Effector is parented to the hub — the chip must surface "Hub" with
+  // a single hub-coloured swatch, never the grow candidates.
   const el = renderSidePanel({
     node: sampleEffector,
-    allNodes: [sampleHub, grow1, sampleEffector],
-    doc: dom.window.document, isAdmin: true,
-    callbacks: { onReparent: (id, p) => calls.push([id, p]) },
-  });
-  const growBtn = el.querySelector(".tp-target-pick [data-parent-id='grow:1']");
-  growBtn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  assert.deepEqual(calls, [["effector:7", "grow:1"]]);
-});
-
-
-test("effector panel: clicking the current parent does NOT fire onReparent", () => {
-  const dom = _newDom();
-  const grow1 = { ...sampleGrow };
-  const calls = [];
-  const el = renderSidePanel({
-    node: sampleEffector,
-    allNodes: [sampleHub, grow1, sampleEffector],
-    doc: dom.window.document, isAdmin: true,
-    callbacks: { onReparent: (id, p) => calls.push([id, p]) },
-  });
-  el.querySelector(".tp-target-pick [data-parent-id='hub']")
-    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  assert.equal(calls.length, 0,
-    "no-op when the operator clicks the already-selected parent");
-});
-
-
-test("effector panel: incompatible candidates rendered with [disabled]", () => {
-  const dom = _newDom();
-  // heat_pad is grow-unit-only per COMPATIBLE_SCOPES; the Hub candidate
-  // must be greyed out.
-  const heatPad = {
-    ...sampleEffector,
-    id: "effector:11",
-    label: "Heating mat",
-    effector_type: "heat_pad",
-    parent: "grow:1",
-  };
-  const grow1 = { ...sampleGrow };
-  const el = renderSidePanel({
-    node: heatPad, allNodes: [sampleHub, grow1, heatPad],
+    allNodes: [sampleHub, grow1, grow2, sampleEffector],
     doc: dom.window.document, isAdmin: true, callbacks: {},
   });
-  const hubBtn = el.querySelector(".tp-target-pick [data-parent-id='hub']");
-  assert.ok(hubBtn.disabled,
-    "Hub candidate should be disabled for a heat_pad effector");
+  const chip = el.querySelector(".tp-belongs-chip");
+  assert.ok(chip, "panel contains a .tp-belongs-chip block");
+  // Exactly one swatch in the Belongs-to section — no candidate list.
+  const swatches = chip.querySelectorAll(".tp-target-swatch");
+  assert.equal(swatches.length, 1,
+    `chip renders one swatch, got ${swatches.length}`);
+  assert.ok(swatches[0].classList.contains("tp-target-swatch-hub"),
+    "swatch carries the hub-kind class");
+  // The connected parent's label appears; the unconnected grow names
+  // must not (the picker used to surface them, the chip must not).
+  assert.match(chip.textContent, /Hub/, "shows the connected parent label");
+  assert.doesNotMatch(chip.textContent, /Grow #2/,
+    "does NOT render any other candidates");
 });
 
 
-test("effector panel: Belongs-to inline error surface exists, hidden by default", () => {
+test("effector panel: Belongs-to chip shows the parent grow's label", () => {
   const dom = _newDom();
+  // Effector parented to a grow unit — the chip resolves the grow's
+  // display label from allNodes and uses the grow-coloured swatch.
   const grow1 = { ...sampleGrow };
+  const eff = { ...sampleEffector, parent: "grow:1" };
   const el = renderSidePanel({
-    node: sampleEffector, allNodes: [sampleHub, grow1, sampleEffector],
+    node: eff, allNodes: [sampleHub, grow1, eff],
     doc: dom.window.document, isAdmin: true, callbacks: {},
   });
-  const err = el.querySelector(".tp-target-pick [data-testid='tp-reparent-error']");
-  assert.ok(err, "Belongs-to error surface present in the DOM");
-  // Hidden initially — the picker exposes a .show()/.hide() pattern
-  // surfaced via the .hidden helper class.
-  assert.ok(err.classList.contains("hidden") || err.style.display === "none",
-    "error surface starts hidden until a server 400 lands");
+  const chip = el.querySelector(".tp-belongs-chip");
+  const swatch = chip.querySelector(".tp-target-swatch");
+  assert.ok(swatch.classList.contains("tp-target-swatch-grow"),
+    "swatch carries the grow-kind class");
+  assert.match(chip.textContent, /Grow #1/,
+    "surfaces the grow's display label");
 });
 
 
-test("boot: onReparent posts PATCH /api/effectors/<id> with the right body", async () => {
-  const dom = _bootDom();
-  const calls = [];
-  const fetchFn = async (url, opts) => {
-    calls.push({ url, opts });
-    if (url === "/api/topology") {
-      return {
-        ok: true, status: 200,
-        async json() {
-          return {
-            hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
-            grows: [
-              { id: "grow:3", kind: "grow", label: "Grow #3",
-                plant_type: "basil", phase: "veg", medium: "soil",
-                sensors: {} },
-            ],
-            effectors: [
-              { id: "effector:4", kind: "effector", parent: "hub",
-                label: "Humidifier", effector_type: "humidifier",
-                mode: "auto", current_state: "off", is_enabled: 1,
-                kasa_host: "192.0.2.4", protocol: "kasa" },
-            ],
-            layout: {},
-          };
-        },
-      };
-    }
-    if (url === "/api/effectors/4" && opts && opts.method === "PATCH") {
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }
-    return new Response(JSON.stringify({}), { status: 200 });
-  };
-  await boot({ fetchFn });
-  const doc = dom.window.document;
-  // Open the panel for effector:4 by clicking the node.
-  const nodeEl = doc.querySelector(".tp-node[data-node-id='effector:4']");
-  nodeEl.dispatchEvent(new dom.window.MouseEvent("mousedown", {
-    bubbles: true, button: 0, clientX: 0, clientY: 0,
-  }));
-  dom.window.dispatchEvent(new dom.window.MouseEvent("mouseup", {
-    bubbles: true, button: 0, clientX: 0, clientY: 0,
-  }));
-  // Click the grow:3 candidate to re-parent.
-  const grow3Btn = doc.querySelector(
-    "#tp-sidepanel-host .tp-target-pick [data-parent-id='grow:3']",
-  );
-  assert.ok(grow3Btn, "grow:3 candidate present");
-  grow3Btn.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-  // PATCH /api/effectors/4 should have fired with the grow-unit body.
-  const patch = calls.find(
-    (c) => c.url === "/api/effectors/4" && c.opts && c.opts.method === "PATCH",
-  );
-  assert.ok(patch, "PATCH /api/effectors/4 was issued");
-  const body = JSON.parse(patch.opts.body);
-  assert.equal(body.scope, "grow_unit");
-  assert.equal(body.grow_unit_id, 3);
+test("effector panel: Belongs-to chip renders 'Unassigned' when parent is null", () => {
+  const dom = _newDom();
+  const orphan = { ...sampleEffector, parent: null };
+  const el = renderSidePanel({
+    node: orphan, allNodes: [sampleHub, orphan],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const chip = el.querySelector(".tp-belongs-chip");
+  assert.ok(chip, "chip still renders for an orphan effector");
+  assert.ok(chip.classList.contains("tp-belongs-chip-unassigned"),
+    "chip carries the muted-state class");
+  assert.match(chip.textContent, /Unassigned/,
+    "shows the 'Unassigned' fallback label");
+  // Still exactly one swatch (now a neutral, kind-less one) — the chip
+  // never expands into a candidate list.
+  const swatches = chip.querySelectorAll(".tp-target-swatch");
+  assert.equal(swatches.length, 1,
+    `unassigned chip still has one swatch, got ${swatches.length}`);
 });
 
 

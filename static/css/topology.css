@@ -868,14 +868,13 @@
     text-align: right;
 }
 
-/* Belongs-to picker. */
-.tp-target-pick {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.tp-target-pick-btn {
+/* Belongs-to chip — read-only display of the connected parent. The
+ * earlier picker rendered every candidate as a clickable button; the
+ * affordance moved out of the side panel because re-parenting is an
+ * admin-flow concern, not part of "view this effector". The chip keeps
+ * the same swatch + label vocabulary so the visual language stays
+ * consistent with the Linked-effectors rows on the grow panel. */
+.tp-belongs-chip {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -884,22 +883,12 @@
     border: 1px solid transparent;
     border-radius: 4px;
     color: var(--color-text-primary, #ffffff);
-    cursor: pointer;
     font-size: 12px;
-    text-align: left;
 }
 
-.tp-target-pick-btn:hover:not(:disabled) {
-    border-color: var(--color-border-interactive-muted, #2b659b);
-}
-
-.tp-target-pick-btn.selected {
-    border-color: var(--color-status-normal, #56f000);
-}
-
-.tp-target-pick-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+.tp-belongs-chip-unassigned {
+    opacity: 0.6;
+    font-style: italic;
 }
 
 .tp-target-swatch {
@@ -926,19 +915,6 @@
     text-transform: uppercase;
     letter-spacing: .08em;
     color: var(--color-text-secondary, #b0bec5);
-}
-
-.tp-reparent-error {
-    background: rgba(255, 80, 80, 0.1);
-    border: 1px solid var(--color-status-critical, #ff3b3b);
-    color: var(--color-status-critical, #ff3b3b);
-    border-radius: 4px;
-    padding: 6px 8px;
-    font-size: 11px;
-}
-
-.tp-reparent-error.hidden {
-    display: none !important;
 }
 
 /* Schedule grid placeholder (24 cells + 5 axis labels + v2 marker). */

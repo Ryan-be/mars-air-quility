@@ -58,29 +58,6 @@ function _timeAgo(iso) {
 }
 
 
-/**
- * Per-effector-type scope whitelist. MIRRORS
- * mlss_monitor.effectors.base.COMPATIBLE_SCOPES (and the parallel copy
- * in add-effector-modal.mjs). Keeping a third copy here vs reaching
- * across the boundary into add-effector-modal feels duplicative, but
- * importing it would couple the panel to the modal — and the matrix
- * is a 12-line constant that very rarely changes. The server-side v2
- * API still validates on PATCH, so a drift fails loudly via a 400. */
-const COMPATIBLE_SCOPES = {
-  fan:                 ["hub"],
-  fan_carbon_filter:   ["hub"],
-  circulation_fan:     ["hub"],
-  ac:                  ["hub"],
-  whole_room_heater:   ["hub"],
-  dehumidifier:        ["hub"],
-  humidifier:          ["hub", "grow_unit"],
-  light_supplementary: ["hub", "grow_unit"],
-  heat_pad:            ["grow_unit"],
-  generic:             ["hub", "grow_unit"],
-  co2_injector:        ["hub"],
-};
-
-
 /** Build a labelled section wrapper: <section class="tp-sect">
  * <div class="tp-sect-h">…</div> …content… </section>.
  *
@@ -176,15 +153,13 @@ function _renderHeader(doc, node, onClose) {
  * @param {object|null} opts.node           Selected topology node (any
  *   kind), or `null` for the hidden state.
  * @param {Array<object>} [opts.allNodes]   Full node list (used by the
- *   "Belongs to" picker for effectors + "Linked effectors" for grows).
+ *   "Belongs to" chip for effectors + "Linked effectors" for grows).
  * @param {Document} [opts.doc=document]    JSDOM in tests.
  * @param {boolean} [opts.isAdmin=false]    Gates write-affecting controls.
  * @param {object} [opts.callbacks]
  * @param {Function} [opts.callbacks.onClose]
  *   Called when the close × button is clicked. The page boot wipes its
  *   `selectedNodeId` state + re-renders the panel into the hidden state.
- * @param {Function} [opts.callbacks.onReparent]
- *   `(effectorId, newParentId) => void` — Task 8.3.
  * @param {Function} [opts.callbacks.onModeChange]
  *   `(effectorId, mode) => void` — Task 8.2 (delegates to setEffectorState).
  * @param {Function} [opts.callbacks.onRename]
@@ -320,10 +295,12 @@ function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
   hwSect.appendChild(hwGrid);
   body.appendChild(hwSect);
 
-  // Belongs-to picker — Task 8.3 (re-parent control). Stays after
-  // the wire-level Hardware block so the picker doesn't push every
-  // other section off-screen on small viewports.
-  body.appendChild(_renderBelongsToPicker(node, allNodes, doc, callbacks));
+  // Belongs-to chip — read-only display of the connected parent.
+  // Stays after the wire-level Hardware block so the operator sees
+  // hardware identifiers + parent grouping side by side without
+  // scrolling. The re-parent affordance lives elsewhere (admin flows);
+  // the panel's "view the effector" mode does not need it on every open.
+  body.appendChild(_renderBelongsToChip(node, allNodes, doc));
 
   // Schedule grid — Task 8.4 (render-only with v2 marker).
   body.appendChild(_renderScheduleGrid(node, doc));
@@ -469,119 +446,65 @@ function _renderDeleteAdmin(node, doc, callbacks) {
 }
 
 
-// Task 8.3 + 8.4 stubs — replaced by full implementations in those tasks.
-
-
-function _renderBelongsToPicker(node, allNodes, doc, callbacks) {
+/**
+ * Read-only "Belongs to" chip — surfaces ONLY the connected parent so
+ * the panel's view mode doesn't double as a re-parent affordance on
+ * every open. Earlier iterations rendered every candidate (hub + each
+ * grow) as a clickable button with the connected one highlighted; the
+ * affordance moved out of the side panel because re-parenting is an
+ * admin-flow concern, not a view-the-effector concern. The server-side
+ * PATCH /api/effectors/<id> endpoint still accepts re-parent calls;
+ * only the UI handle has gone away.
+ *
+ * Falls back to a muted "Unassigned" label when ``node.parent`` is
+ * null/missing — the picker rendered the same word for an orphan
+ * effector, so the copy stays consistent.
+ */
+function _renderBelongsToChip(node, allNodes, doc) {
   const sect = _section(doc, "Belongs to");
 
-  const pick = doc.createElement("div");
-  pick.className = "tp-target-pick";
-  sect.appendChild(pick);
+  const chip = doc.createElement("div");
+  chip.className = "tp-belongs-chip";
+  sect.appendChild(chip);
 
-  // Inline error surface — populated on a server 400 (scope mismatch).
-  // Starts hidden; the picker exposes show/hide via the .hidden class
-  // so the page-level onReparent handler can flip it after the PATCH
-  // response lands.
-  const err = doc.createElement("div");
-  err.className = "tp-reparent-error hidden";
-  err.dataset.testid = "tp-reparent-error";
-  err.style.display = "none";
-  pick.appendChild(err);
-
-  function showError(msg) {
-    err.textContent = msg;
-    err.classList.remove("hidden");
-    err.style.display = "";
-  }
-  function clearError() {
-    err.textContent = "";
-    err.classList.add("hidden");
-    err.style.display = "none";
-  }
-
-  // Per-type scope compatibility: a heat_pad effector can't move to
-  // the Hub, a fan can't move to a grow unit. Greyed-out candidates
-  // surface visibly (disabled) rather than being hidden — admins
-  // expect to see why a target isn't available.
-  const compat = COMPATIBLE_SCOPES[node.effector_type] || ["hub", "grow_unit"];
-  const hubAllowed = compat.includes("hub");
-  const growAllowed = compat.includes("grow_unit");
-
-  // Candidate list: hub plus every grow node. Each renders as a button
-  // exposing `data-parent-id` ("hub" or "grow:<n>").
-  const candidates = [];
-  candidates.push({
-    id: "hub",
-    label: "Hub",
-    kind: "hub",
-    allowed: hubAllowed,
-  });
-  for (const n of allNodes) {
-    if (n.kind === "grow") {
-      candidates.push({
-        id: n.id,
-        label: n.label || n.id,
-        kind: "grow",
-        allowed: growAllowed,
-      });
-    }
-  }
-
-  for (const cand of candidates) {
-    const btn = doc.createElement("button");
-    btn.type = "button";
-    btn.className = "tp-target-pick-btn";
-    btn.dataset.parentId = cand.id;
-    btn.dataset.kind = cand.kind;
-    if (cand.id === node.parent) {
-      btn.classList.add("selected");
-      btn.setAttribute("aria-pressed", "true");
-    } else {
-      btn.setAttribute("aria-pressed", "false");
-    }
-    if (!cand.allowed) {
-      btn.disabled = true;
-      btn.title = `${node.effector_type} is not compatible with this scope`;
-    }
-
+  // Resolve the parent's display label from the topology graph. Falls
+  // back to "Hub" when the parent id is the literal "hub" (the hub node
+  // may not be in ``allNodes`` in every render path), and to
+  // "Unassigned" when the effector has no parent at all.
+  if (!node.parent) {
+    chip.classList.add("tp-belongs-chip-unassigned");
     const swatch = doc.createElement("span");
-    swatch.className = `tp-target-swatch tp-target-swatch-${cand.kind}`;
-    btn.appendChild(swatch);
-
+    swatch.className = "tp-target-swatch";
+    chip.appendChild(swatch);
     const lbl = doc.createElement("span");
     lbl.className = "tp-target-lbl";
-    lbl.textContent = cand.label;
-    btn.appendChild(lbl);
-
-    const sub = doc.createElement("span");
-    sub.className = "tp-target-sub";
-    sub.textContent = cand.kind;
-    btn.appendChild(sub);
-
-    btn.addEventListener("click", async () => {
-      if (cand.id === node.parent) {
-        // No-op — already the selected parent. Don't fire the network
-        // call, don't bother the user with a spurious server round trip.
-        return;
-      }
-      clearError();
-      if (typeof callbacks.onReparent === "function") {
-        try {
-          const result = await callbacks.onReparent(node.id, cand.id);
-          if (result && result.error) {
-            showError(result.error);
-          }
-        } catch (exc) {
-          // The callback may throw on a 4xx; surface the message
-          // inline so the operator can correct + retry without
-          // closing the panel.
-          showError(exc.message || String(exc));
-        }
-      }
-    });
-    pick.appendChild(btn);
+    lbl.textContent = "Unassigned";
+    chip.appendChild(lbl);
+    return sect;
   }
+
+  let parentKind = "hub";
+  let parentLabel = "Hub";
+  if (node.parent !== "hub") {
+    const parentNode = allNodes.find((n) => n.id === node.parent);
+    parentKind = "grow";
+    parentLabel = (parentNode && (parentNode.label || parentNode.id))
+      || node.parent;
+  }
+
+  const swatch = doc.createElement("span");
+  swatch.className = `tp-target-swatch tp-target-swatch-${parentKind}`;
+  chip.appendChild(swatch);
+
+  const lbl = doc.createElement("span");
+  lbl.className = "tp-target-lbl";
+  lbl.textContent = parentLabel;
+  chip.appendChild(lbl);
+
+  const sub = doc.createElement("span");
+  sub.className = "tp-target-sub";
+  sub.textContent = parentKind;
+  chip.appendChild(sub);
 
   return sect;
 }
