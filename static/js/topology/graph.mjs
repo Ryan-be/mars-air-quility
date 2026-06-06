@@ -499,8 +499,43 @@ export function setupPan({ wrapEl, getViewport, onChange }) {
 // produces the same step on Windows, macOS, and Linux trackpads.
 const WHEEL_ZOOM_FACTOR_OUT = 0.95;
 const WHEEL_ZOOM_FACTOR_IN  = 1.05;
-const ZOOM_MIN = 0.3;
-const ZOOM_MAX = 2.5;
+// Clamp range exported so the topbar +/− buttons (page.mjs) reuse the
+// same min/max as the wheel path — single source of truth keeps the
+// two zoom entry points in lockstep.
+export const ZOOM_MIN = 0.3;
+export const ZOOM_MAX = 2.5;
+
+
+/**
+ * Compute a new viewport `{x, y, k}` from an existing one by multiplying
+ * `vp.k` by `factor` and keeping the world point under `(cx, cy)` (in
+ * host-element coords) stationary across the zoom. Shared between the
+ * wheel-zoom path (cursor as anchor) and the topbar +/− buttons (canvas
+ * centre as anchor) so the "anchor stays put" maths exists in exactly
+ * one place.
+ *
+ * `factor > 1` zooms in, `< 1` zooms out. The resulting `k` is clamped
+ * to `[ZOOM_MIN, ZOOM_MAX]`; if the clamp engages the anchor is still
+ * preserved relative to the clamped scale (rather than the requested
+ * one), which is the obviously-correct behaviour at the extremes.
+ *
+ * @param {{x: number, y: number, k: number}} vp Current viewport.
+ * @param {number} factor Multiplier applied to vp.k.
+ * @param {number} cx Anchor X in host-element coords (clientX - rect.left).
+ * @param {number} cy Anchor Y in host-element coords (clientY - rect.top).
+ * @returns {{x: number, y: number, k: number}} The new viewport.
+ */
+export function zoomAround(vp, factor, cx, cy) {
+  const worldX = (cx - vp.x) / vp.k;
+  const worldY = (cy - vp.y) / vp.k;
+  let newK = vp.k * factor;
+  newK = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newK));
+  return {
+    x: cx - worldX * newK,
+    y: cy - worldY * newK,
+    k: newK,
+  };
+}
 
 
 /**
@@ -520,23 +555,13 @@ export function setupZoom({ wrapEl, getViewport, onChange }) {
     const rect = wrapEl.getBoundingClientRect();
     const cx = ev.clientX - rect.left;
     const cy = ev.clientY - rect.top;
-    // World coords under cursor before zoom.
-    const worldX = (cx - vp.x) / vp.k;
-    const worldY = (cy - vp.y) / vp.k;
     // Constant 5% step per wheel notch — sign of deltaY picks
     // direction. Multiple very-fine-grained notches (trackpad scroll)
     // still compound smoothly because each event is one multiplier.
     const factor = ev.deltaY > 0
       ? WHEEL_ZOOM_FACTOR_OUT
       : WHEEL_ZOOM_FACTOR_IN;
-    let newK = vp.k * factor;
-    newK = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, newK));
-    // New viewport keeps the point under the cursor stationary.
-    onChange({
-      x: cx - worldX * newK,
-      y: cy - worldY * newK,
-      k: newK,
-    });
+    onChange(zoomAround(vp, factor, cx, cy));
   }, { passive: false });
 }
 

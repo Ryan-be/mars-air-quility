@@ -420,6 +420,31 @@ test("boot: Re-arrange button re-runs auto-layout (Phase 7 Task 7.3)", async () 
 });
 
 
+test("boot: topbar contains the zoom widget after mount (Task D)", async () => {
+  // Smoke check that the boot wires the new +/level%/− zoom widget
+  // into the topbar host. The widget must include both zoom buttons
+  // (data-action zoom-in / zoom-out) and the level readout span.
+  const dom = _newDom();
+  global.EventSource = _mockEventSourceCtor();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
+    grows: [], effectors: [], layout: {},
+  }) });
+  const doc = dom.window.document;
+  const widget = doc.querySelector(".tp-topbar-inner .tp-zoom-widget");
+  assert.ok(widget, "tp-zoom-widget mounted inside the topbar");
+  assert.ok(widget.querySelector("button[data-action='zoom-in']"),
+    "zoom-in button mounted");
+  assert.ok(widget.querySelector("button[data-action='zoom-out']"),
+    "zoom-out button mounted");
+  const level = widget.querySelector(".tp-zoom-level");
+  assert.ok(level, "level readout span mounted");
+  // Initial viewport.k = 0.9 (set by _computeInitialViewport) →
+  // readout reads 90%.
+  assert.equal(level.textContent.trim(), "90%");
+});
+
+
 test("boot: clicking a node un-hides the side-panel host (regression — production bug)", async () => {
   // The template ships the host as `<aside id="tp-sidepanel-host"
   // class="tp-sidepanel hidden">`. CSS rule `.tp-sidepanel:not(.hidden)`

@@ -27,6 +27,7 @@ import { autoLayout } from "./layout.mjs";
 import {
   renderGraph, applyViewport,
   setupPan, setupZoom, setupNodeDrag,
+  zoomAround,
 } from "./graph.mjs";
 import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
@@ -287,12 +288,53 @@ export async function boot({ fetchFn = fetch } = {}) {
   // The topbar replaces the placeholder brand row painted before the
   // fetch resolved. Re-rendered after every state change so its
   // numeric cells stay in sync with the graph.
+  //
+  // `_lastTopbarRoot` is the most recently rendered topbar header. The
+  // setupZoom wheel handler calls `_lastTopbarRoot.updateZoomLevel(k)`
+  // on every tick so the level readout tracks the wheel without
+  // re-rendering the whole topbar (which would churn 15+ DOM nodes
+  // and rebind every click handler 5x per second on trackpad scroll).
+  let _lastTopbarRoot = null;
+
+  // Shared zoom-button factor — 1.2 per click matches the prototype's
+  // `zoomBy(setViewport, wrapRef, 1.2)` exactly. Used by onZoomIn / Out.
+  const BUTTON_ZOOM_FACTOR = 1.2;
+
+  /**
+   * Zoom by `factor` (>1 in, <1 out) toward the host element's centre.
+   * The canvas-centre anchor is the simplest correct behaviour for a
+   * click affordance — a cursor anchor would require the operator to
+   * also park their mouse over the button, which they're already doing
+   * but isn't where they're looking.
+   */
+  function _zoomButtonStep(factor) {
+    if (!graph) return;
+    const rect = graph.getBoundingClientRect();
+    // Centre of the host in host-element coords. For JSDOM (no layout)
+    // the rect dimensions are 0 → centre is (0, 0), which still
+    // produces a valid viewport (just zooms toward the origin instead
+    // of the visual middle); production paths always have a real rect.
+    const cx = (rect.width || 0) / 2;
+    const cy = (rect.height || 0) / 2;
+    store.viewport = zoomAround(store.viewport, factor, cx, cy);
+    // Re-mount the graph so the wrapper transform reflects the new
+    // viewport. Phase 11 has cheap re-renders already so this stays
+    // well under the 16ms frame budget for any realistic node count.
+    mountGraph();
+    if (_lastTopbarRoot && typeof _lastTopbarRoot.updateZoomLevel === "function") {
+      _lastTopbarRoot.updateZoomLevel(store.viewport.k);
+    }
+  }
+
   function mountTopbar() {
     if (!topbar) return;
     const stats = computeStats(store.nodes);
     const inner = renderTopbar({
       stats,
       isAdmin: _isAdmin(document),
+      zoomLevel: store.viewport.k,
+      onZoomIn: () => _zoomButtonStep(BUTTON_ZOOM_FACTOR),
+      onZoomOut: () => _zoomButtonStep(1 / BUTTON_ZOOM_FACTOR),
       onRearrange: async () => {
         // Phase 11 Task 11.2 — wipe the server-side persisted positions
         // AND re-run autoLayout client-side. Admin-only gated locally
@@ -342,6 +384,7 @@ export async function boot({ fetchFn = fetch } = {}) {
       },
       doc: document,
     });
+    _lastTopbarRoot = inner;
     topbar.replaceChildren(inner);
   }
 
@@ -523,6 +566,14 @@ export async function boot({ fetchFn = fetch } = {}) {
       onChange: (vp) => {
         store.viewport = vp;
         applyViewport(wrap, vp);
+        // Update only the zoom level readout — avoid a full topbar
+        // re-render on every wheel tick (which would rebuild ~15 DOM
+        // nodes and rebind their click handlers up to 5x per second
+        // on trackpad scroll).
+        if (_lastTopbarRoot
+            && typeof _lastTopbarRoot.updateZoomLevel === "function") {
+          _lastTopbarRoot.updateZoomLevel(vp.k);
+        }
       },
     });
     for (const nodeEl of wrap.querySelectorAll(".tp-node")) {

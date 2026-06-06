@@ -140,6 +140,48 @@
     border-color: var(--color-status-normal, #56f000);
 }
 
+/* +/level%/− zoom widget. Sits between Recenter and Add Effector;
+   the buttons reuse .tp-topbar-btn so the visual language matches
+   the verb buttons either side, with .tp-zoom-widget-btn tightening
+   the padding for the single-glyph hit target. The level readout
+   uses tabular-nums so "100%" doesn't horizontally jiggle when the
+   operator crosses the 99→100% boundary. */
+.tp-zoom-widget {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 0;
+    /* Keep the widget visually grouped — gap:0 + matched borders
+       gives the operator the same "joined" feel as a button group. */
+}
+
+.tp-zoom-widget-btn {
+    /* Single-character glyphs (+ / −) don't need the wider
+       letter-spaced text padding the verb buttons have. */
+    padding: 4px 8px;
+    min-width: 26px;
+    font-size: 13px;
+    /* Drop the uppercase transform — + and − don't have a case. */
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.tp-zoom-widget .tp-zoom-level {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    padding: 0 8px;
+    background: var(--color-background-surface-default, #1b2d3e);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-left: 0;
+    border-right: 0;
+    color: var(--color-text-primary, #fff);
+    font-family: 'Roboto Mono', monospace;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════
    Add-effector modal (Phase 9)
    ───────────────────────────────────────────────────────────────────────

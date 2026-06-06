@@ -242,3 +242,128 @@ test("renderTopbar: button clicks fire the supplied callbacks", () => {
 // (Mission Time cell removed per operator feedback — no longer rendered
 // in the topbar, so the data-role="mission-time" target assertion is
 // no longer applicable.)
+
+
+// ── Zoom widget (Task D) ────────────────────────────────────────────────
+
+
+test("renderTopbar: renders the +/level%/− zoom widget with both buttons", () => {
+  // The widget sits between Recenter and Add Effector. The two
+  // buttons carry data-action="zoom-in" / "zoom-out" so the page
+  // boot can wire onZoomIn / onZoomOut without DOM string matching.
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    onRearrange: () => {},
+    onRecenter: () => {},
+    onZoomIn: () => {},
+    onZoomOut: () => {},
+    onAddEffector: () => {},
+    doc: dom.window.document,
+  });
+  const widget = el.querySelector(".tp-zoom-widget");
+  assert.ok(widget, "tp-zoom-widget group present");
+  const zoomIn = widget.querySelector("button[data-action='zoom-in']");
+  const zoomOut = widget.querySelector("button[data-action='zoom-out']");
+  assert.ok(zoomIn, "zoom-in button present");
+  assert.ok(zoomOut, "zoom-out button present");
+  // aria-label so screen readers don't read "+" / "−" verbatim.
+  assert.match(zoomIn.getAttribute("aria-label") || "", /zoom in/i);
+  assert.match(zoomOut.getAttribute("aria-label") || "", /zoom out/i);
+});
+
+
+test("renderTopbar: zoom level span shows Math.round(zoomLevel * 100) + '%'", () => {
+  // The level readout is a function of the passed `zoomLevel` prop.
+  // 0.9 → "90%", 1.0 → "100%", 1.25 → "125%". The span carries
+  // aria-live=polite so a screen reader catches the change without
+  // preempting whatever the operator was reading.
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    onRearrange: () => {},
+    onRecenter: () => {},
+    onZoomIn: () => {},
+    onZoomOut: () => {},
+    onAddEffector: () => {},
+    zoomLevel: 0.9,
+    doc: dom.window.document,
+  });
+  const level = el.querySelector(".tp-zoom-widget .tp-zoom-level");
+  assert.ok(level, "tp-zoom-level span present");
+  assert.equal(level.textContent.trim(), "90%");
+  assert.equal(level.getAttribute("aria-live"), "polite");
+
+  // 1.25 should round-half-up to 125%.
+  const el2 = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    zoomLevel: 1.25,
+    doc: dom.window.document,
+  });
+  assert.equal(
+    el2.querySelector(".tp-zoom-widget .tp-zoom-level").textContent.trim(),
+    "125%",
+  );
+
+  // Default (no zoomLevel passed) is 1.0 → "100%".
+  const el3 = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    doc: dom.window.document,
+  });
+  assert.equal(
+    el3.querySelector(".tp-zoom-widget .tp-zoom-level").textContent.trim(),
+    "100%",
+  );
+});
+
+
+test("renderTopbar: zoom button clicks fire onZoomIn / onZoomOut callbacks", () => {
+  const dom = _newDom();
+  let zoomedIn = 0;
+  let zoomedOut = 0;
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    onZoomIn: () => { zoomedIn += 1; },
+    onZoomOut: () => { zoomedOut += 1; },
+    doc: dom.window.document,
+  });
+  el.querySelector(".tp-zoom-widget button[data-action='zoom-in']")
+    .dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  el.querySelector(".tp-zoom-widget button[data-action='zoom-out']")
+    .dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  assert.equal(zoomedIn, 1, "zoom-in fired once");
+  assert.equal(zoomedOut, 1, "zoom-out fired once");
+});
+
+
+test("renderTopbar: updateZoomLevel(k) repaints just the readout span", () => {
+  // The boot orchestrator calls this on every wheel tick so the
+  // readout tracks the wheel without a full topbar re-render. The
+  // returned root carries an updateZoomLevel(k) method.
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    zoomLevel: 0.9,
+    doc: dom.window.document,
+  });
+  const level = el.querySelector(".tp-zoom-widget .tp-zoom-level");
+  assert.equal(level.textContent.trim(), "90%");
+  assert.equal(typeof el.updateZoomLevel, "function",
+    "root carries an updateZoomLevel(k) method");
+  el.updateZoomLevel(1.5);
+  assert.equal(level.textContent.trim(), "150%",
+    "updateZoomLevel(1.5) writes '150%' into the span");
+  // Same span instance — proves the helper updates in place rather
+  // than swapping in a fresh element (which would break the cached
+  // reference the boot orchestrator might hold).
+  assert.equal(
+    el.querySelector(".tp-zoom-widget .tp-zoom-level"),
+    level,
+  );
+});
