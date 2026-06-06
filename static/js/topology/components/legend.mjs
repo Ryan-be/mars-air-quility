@@ -81,10 +81,48 @@ function _kindRow(doc, kindSlug, label) {
 }
 
 
+// Both edge rows render mini-SVGs that share the EXACT classes
+// (`tp-edge` / `tp-edge-flow` / `tp-edge-off`) the live canvas paints,
+// so the swatches react automatically to every CSS rule that targets
+// them — including the flow animation and the Display options panel's
+// liveFeel stroke-width tweak. If a future tweak changes how on/off
+// edges look on the canvas, these swatches change in lockstep.
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+
 /**
- * Build the "edge on / flowing" row. The swatch is an outlined box
- * (transparent fill, status-nominal border) with a 6×1 inner line that
- * mirrors how an active edge looks on the canvas.
+ * Build a mini SVG line that uses the given edge class. The line spans
+ * x=2..22 horizontally and sits at y=6 — fits inside a 24×12 viewBox.
+ * Stroke colour is taken from the inline `stroke` attribute (not CSS)
+ * so the swatch stays the legend's nominal/off green/grey even if a
+ * future page background CSS rule inverts the canvas colour scheme.
+ *
+ * @param {Document} doc
+ * @param {string} edgeClass `tp-edge`, `tp-edge tp-edge-off`, etc.
+ * @param {string} stroke   Inline stroke colour (a CSS var() ref).
+ * @returns {SVGSVGElement}
+ */
+function _edgeSwatchSvg(doc, edgeClass, stroke) {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "tp-legend-edge-svg");
+  svg.setAttribute("viewBox", "0 0 24 12");
+  svg.setAttribute("width", "24");
+  svg.setAttribute("height", "12");
+  const path = doc.createElementNS(SVG_NS, "path");
+  path.setAttribute("class", edgeClass);
+  path.setAttribute("d", "M2 6 L22 6");
+  path.setAttribute("stroke", stroke);
+  svg.appendChild(path);
+  return svg;
+}
+
+
+/**
+ * Build the "edge on / flowing" row. The swatch is a mini SVG with two
+ * stacked paths — a base `.tp-edge` and a `.tp-edge-flow` overlay —
+ * matching exactly how a live "on" effector edge is drawn. The overlay
+ * picks up the same `@keyframes tp-edge-flow-march` animation, so the
+ * legend swatch literally animates in sync with the canvas.
  *
  * @param {Document} doc
  * @returns {HTMLDivElement}
@@ -95,12 +133,24 @@ function _edgeOnRow(doc) {
 
   const swatch = doc.createElement("span");
   swatch.className = "tp-legend-swatch is-edge";
-  // Inner 6×1 line — visualises the active stroke inside the outlined
-  // box. The stylesheet drives width/height/background so this stays
-  // a pure marker element.
-  const inner = doc.createElement("i");
-  inner.className = "tp-legend-edge-line";
-  swatch.appendChild(inner);
+  // Base line + flow overlay, both green.
+  const onStroke = "var(--color-status-normal, #56f000)";
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "tp-legend-edge-svg");
+  svg.setAttribute("viewBox", "0 0 24 12");
+  svg.setAttribute("width", "24");
+  svg.setAttribute("height", "12");
+  const base = doc.createElementNS(SVG_NS, "path");
+  base.setAttribute("class", "tp-edge");
+  base.setAttribute("d", "M2 6 L22 6");
+  base.setAttribute("stroke", onStroke);
+  const flow = doc.createElementNS(SVG_NS, "path");
+  flow.setAttribute("class", "tp-edge-flow");
+  flow.setAttribute("d", "M2 6 L22 6");
+  flow.setAttribute("stroke", onStroke);
+  svg.appendChild(base);
+  svg.appendChild(flow);
+  swatch.appendChild(svg);
   row.appendChild(swatch);
 
   const text = doc.createElement("span");
@@ -113,7 +163,9 @@ function _edgeOnRow(doc) {
 
 
 /**
- * Build the "edge off" row — an empty outlined box in the off colour.
+ * Build the "edge off" row. Mini SVG with a single `.tp-edge.tp-edge-off`
+ * path, painting the same dashed-and-dimmed style the canvas shows for
+ * manually-off effector edges.
  *
  * @param {Document} doc
  * @returns {HTMLDivElement}
@@ -124,6 +176,9 @@ function _edgeOffRow(doc) {
 
   const swatch = doc.createElement("span");
   swatch.className = "tp-legend-swatch is-edge is-off";
+  swatch.appendChild(_edgeSwatchSvg(
+    doc, "tp-edge tp-edge-off", "var(--color-status-off, #a4abb6)",
+  ));
   row.appendChild(swatch);
 
   const text = doc.createElement("span");

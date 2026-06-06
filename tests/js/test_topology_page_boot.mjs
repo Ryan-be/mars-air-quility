@@ -154,7 +154,10 @@ test("boot: with hub + grow + effector, renders 2 edges and 3 nodes", async () =
   // via the topology endpoint (the boot adds it). Total = 2 edges.
   await boot({ fetchFn: _mockFetch(payload) });
   const graph = dom.window.document.getElementById("tp-graph-host");
-  const edges = graph.querySelectorAll("path.tp-edge");
+  // Scope the edge query to the SVG edges layer so the legend's mini
+  // SVG swatches (which also use `.tp-edge` so they share canvas CSS)
+  // don't pollute the count.
+  const edges = graph.querySelectorAll(".tp-edges path.tp-edge");
   const nodes = graph.querySelectorAll(".tp-node");
   assert.equal(edges.length, 2, `expected 2 edges, got ${edges.length}`);
   assert.equal(nodes.length, 3, `expected 3 node divs, got ${nodes.length}`);

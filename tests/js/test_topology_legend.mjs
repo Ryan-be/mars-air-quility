@@ -113,7 +113,7 @@ test("renderLegend: renders exactly two edge-state swatches (on + off)", () => {
 });
 
 
-test("renderLegend: the 'on' edge swatch is filled with the inner 6×1 line marker", () => {
+test("renderLegend: the 'on' edge swatch has a base .tp-edge AND a flow overlay", () => {
   const doc = _newDoc();
   const el = renderLegend({ ownerDocument: doc });
   // The "on" swatch is the .is-edge that does NOT also carry .is-off.
@@ -121,9 +121,16 @@ test("renderLegend: the 'on' edge swatch is filled with the inner 6×1 line mark
     ".tp-legend-swatch.is-edge:not(.is-off)",
   );
   assert.ok(onSwatch, "on-edge swatch present");
-  const innerLine = onSwatch.querySelector(".tp-legend-edge-line");
-  assert.ok(innerLine,
-    "on-edge swatch contains the .tp-legend-edge-line marker");
+  // Mini SVG: one base `.tp-edge` path + one `.tp-edge-flow` overlay,
+  // mirroring exactly how a live "on" effector edge is rendered. The
+  // CSS animation that drives the canvas dashes also runs in the
+  // swatch — they're literally the same selectors.
+  const svg = onSwatch.querySelector("svg.tp-legend-edge-svg");
+  assert.ok(svg, "on-edge swatch contains the mini SVG");
+  const basePath = svg.querySelector("path.tp-edge:not(.tp-edge-off)");
+  assert.ok(basePath, "swatch has a base .tp-edge path");
+  const flowPath = svg.querySelector("path.tp-edge-flow");
+  assert.ok(flowPath, "swatch has a .tp-edge-flow overlay path");
   // And its row label reads "on / flowing".
   const row = onSwatch.closest(".tp-legend-row");
   assert.match(row.textContent.toLowerCase(), /on.+flowing/,
@@ -131,13 +138,18 @@ test("renderLegend: the 'on' edge swatch is filled with the inner 6×1 line mark
 });
 
 
-test("renderLegend: the 'off' edge swatch carries .is-off and has no inner line marker", () => {
+test("renderLegend: the 'off' edge swatch uses .tp-edge.tp-edge-off (no flow overlay)", () => {
   const doc = _newDoc();
   const el = renderLegend({ ownerDocument: doc });
   const offSwatch = el.querySelector(".tp-legend-swatch.is-edge.is-off");
   assert.ok(offSwatch, "off-edge swatch present");
-  assert.equal(offSwatch.querySelector(".tp-legend-edge-line"), null,
-    "off-edge swatch has no inner line marker");
+  const svg = offSwatch.querySelector("svg.tp-legend-edge-svg");
+  assert.ok(svg, "off-edge swatch contains the mini SVG");
+  const offPath = svg.querySelector("path.tp-edge.tp-edge-off");
+  assert.ok(offPath,
+    "off-edge swatch has the .tp-edge.tp-edge-off path that mirrors the canvas");
+  assert.equal(svg.querySelector("path.tp-edge-flow"), null,
+    "off-edge swatch must NOT carry a flow overlay");
   const row = offSwatch.closest(".tp-legend-row");
   assert.match(row.textContent.toLowerCase(), /off/,
     "off-edge row label mentions 'off'");

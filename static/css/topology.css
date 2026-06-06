@@ -506,6 +506,41 @@
     opacity: 0.65;
 }
 
+/* Off-state edge — effector child is manually off (grey from
+   edgeColorFor). Dimmer than the default and stroked with a static
+   dash pattern so it reads as "disconnected / inactive" at a glance.
+   The legend "Edge · off" row uses the same class so the swatch and
+   the canvas stay in sync. */
+.tp-edge.tp-edge-off {
+    opacity: 0.35;
+    stroke-dasharray: 4 4;
+}
+
+/* Flow overlay — sits on top of the base path and animates its
+   dash-offset so the dashes appear to march from parent toward
+   child. Only rendered when the effector child is `state="on"`.
+   The legend "Edge · on / flowing" row uses the same class so the
+   swatch animates identically to the live canvas edges. */
+.tp-edge-flow {
+    fill: none;
+    stroke-linecap: round;
+    stroke-dasharray: 6 6;
+    stroke-width: 1.5;
+    animation: tp-edge-flow-march 1.6s linear infinite;
+}
+
+@keyframes tp-edge-flow-march {
+    to { stroke-dashoffset: -12; }
+}
+
+/* Respect prefers-reduced-motion — the operator can switch the
+   distracting marching dashes off at the OS level. The overlay
+   stays visible (so on-state is still distinguishable from off)
+   but the animation stops. */
+@media (prefers-reduced-motion: reduce) {
+    .tp-edge-flow { animation: none; }
+}
+
 /* HTML node layer — sits on top of the SVG. Each node card is
    absolutely positioned via inline left/top set by renderGraph().
    The translate(-50%, -50%) centres the card on its world position
@@ -632,26 +667,25 @@
     border-color: var(--color-status-serious, #ffb302);
 }
 
-/* Edge swatch variant — outlined box (no fill) so it reads as an
-   "edge in motion". Default colour is the on/flowing status. */
+/* Edge swatch — wider than the node-kind swatches so the mini SVG
+   inside has room to show the stroke pattern + flow animation. No
+   border or background: the SVG paths inside (with classes
+   `.tp-edge` / `.tp-edge-flow` / `.tp-edge-off`) own the visual
+   identity, so the swatches stay pixel-identical to the live canvas
+   no matter how the edge CSS evolves. */
 .tp-legend-swatch.is-edge {
+    width: 24px;
+    height: 12px;
     background: transparent;
-    border-color: var(--color-status-normal, #56f000);
+    border: none;
 }
 
-/* The 6×1 inner line that gives the on/flowing swatch its "active
-   stroke" cue. The bar is centred via the parent's flexbox. */
-.tp-legend-edge-line {
-    display: inline-block;
-    width: 6px;
-    height: 1px;
-    background: var(--color-status-normal, #56f000);
-}
-
-/* Off variant — empty outlined box in the off-state colour. The inner
-   <i> is never appended in this mode, so the box stays empty. */
-.tp-legend-swatch.is-edge.is-off {
-    border-color: var(--color-status-off, #a4abb6);
+/* The mini SVG inside the edge swatches. Block layout so it doesn't
+   inherit inline-baseline alignment quirks; full size of the swatch. */
+.tp-legend-edge-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .tp-legend-label {
@@ -1701,14 +1735,17 @@
    medium / heavy. !important is necessary because graph.mjs sets the
    stroke-width via setAttribute, which would otherwise win the
    specificity tie. */
-.tp-graph[data-live-feel="subtle"] .tp-edge {
+.tp-graph[data-live-feel="subtle"] .tp-edge,
+.tp-graph[data-live-feel="subtle"] .tp-edge-flow {
     stroke-width: 1 !important;
 }
 
-.tp-graph[data-live-feel="medium"] .tp-edge {
+.tp-graph[data-live-feel="medium"] .tp-edge,
+.tp-graph[data-live-feel="medium"] .tp-edge-flow {
     stroke-width: 1.5 !important;
 }
 
-.tp-graph[data-live-feel="heavy"] .tp-edge {
+.tp-graph[data-live-feel="heavy"] .tp-edge,
+.tp-graph[data-live-feel="heavy"] .tp-edge-flow {
     stroke-width: 2.5 !important;
 }

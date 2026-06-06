@@ -302,13 +302,53 @@ function _finaliseEdges(wrapper, ctx) {
     );
     const colour = edgeColorFor(parent, child);
     const d = edgePath(aAnc, bAnc, style);
+
+    // Three visual states for the rendered edge. The classification is
+    // pinned to the same fields edgeColorFor inspects so colour and
+    // animation stay in sync:
+    //
+    //   "flow"   — effector child with state="on" → solid coloured
+    //              line PLUS an overlay <path> with animated
+    //              stroke-dashoffset so the dashes appear to march
+    //              along the path from parent toward child. The legend
+    //              row "Edge · on / flowing" maps to this.
+    //   "off"    — effector child with state!=on AND mode!=auto (i.e.
+    //              manually off, grey from edgeColorFor) → solid line
+    //              with reduced opacity + a static dashed stroke. The
+    //              legend row "Edge · off" maps to this.
+    //   "static" — everything else (hub→grow data link, auto-armed
+    //              effector). Plain solid line in its kind colour. No
+    //              flow, no muting — these reads as "active link, no
+    //              power moving through this hop right now."
+    let edgeState = "static";
+    if (child.kind === "effector") {
+      if (child.state === "on") edgeState = "flow";
+      else if (child.mode !== "auto") edgeState = "off";
+    }
+
     const path = doc.createElementNS(SVG_NS, "path");
-    path.setAttribute("class", "tp-edge");
+    path.setAttribute(
+      "class",
+      edgeState === "off" ? "tp-edge tp-edge-off" : "tp-edge",
+    );
     path.setAttribute("d", d);
     path.setAttribute("stroke", colour);
     path.setAttribute("stroke-width", "1.5");
     path.setAttribute("fill", "none");
     edgesG.appendChild(path);
+
+    // Flow overlay: a second path with `.tp-edge-flow` that CSS
+    // animates via stroke-dashoffset. Rendered AFTER the base so it
+    // sits on top; both paths share the same `d` so the overlay tracks
+    // every wiggle of the base when the node is dragged.
+    if (edgeState === "flow") {
+      const flow = doc.createElementNS(SVG_NS, "path");
+      flow.setAttribute("class", "tp-edge-flow");
+      flow.setAttribute("d", d);
+      flow.setAttribute("stroke", colour);
+      flow.setAttribute("fill", "none");
+      edgesG.appendChild(flow);
+    }
   }
 }
 

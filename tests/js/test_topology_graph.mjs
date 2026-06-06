@@ -78,6 +78,115 @@ test("edgeColorFor: hub→grow uses standby blue", () => {
 // ─── Task 5.3 — renderGraph ───────────────────────────────────────────
 
 
+test("renderGraph: on-state effector gets BOTH a base .tp-edge AND a .tp-edge-flow overlay", async () => {
+  // The flow overlay is the visual cue for "edge · on / flowing" in
+  // the bottom-left legend — CSS animates its stroke-dashoffset so
+  // the dashes march along the path. Same `d` as the base so the
+  // overlay tracks the base when the node is dragged.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const nodes = [
+    { id: "hub", kind: "hub", sensors: {} },
+    {
+      id: "effector:on",
+      kind: "effector",
+      parent: "hub",
+      effector_type: "fan",
+      mode: "auto",
+      state: "on",
+    },
+  ];
+  const positions = { hub: { x: 0, y: 0 }, "effector:on": { x: 0, y: -300 } };
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes, positions,
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges();
+  const base = wrapper.querySelectorAll("path.tp-edge:not(.tp-edge-off)");
+  const flow = wrapper.querySelectorAll("path.tp-edge-flow");
+  assert.equal(base.length, 1, "expected one base .tp-edge path");
+  assert.equal(flow.length, 1, "expected one .tp-edge-flow overlay path");
+  // Both paths share the same `d` so the overlay tracks the base.
+  assert.equal(base[0].getAttribute("d"), flow[0].getAttribute("d"),
+    "base and flow paths must share the same d so they stay aligned");
+});
+
+
+test("renderGraph: manually-off effector gets a .tp-edge.tp-edge-off (no flow overlay)", async () => {
+  // Manual off — mode is not auto AND state is not on — renders the
+  // base path with the .tp-edge-off class. CSS dims opacity + adds a
+  // static dashed pattern so the edge reads as "disconnected". Matches
+  // the "edge · off" row in the bottom-left legend.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const nodes = [
+    { id: "hub", kind: "hub", sensors: {} },
+    {
+      id: "effector:off",
+      kind: "effector",
+      parent: "hub",
+      effector_type: "fan",
+      mode: "off",
+      state: "off",
+    },
+  ];
+  const positions = { hub: { x: 0, y: 0 }, "effector:off": { x: 0, y: -300 } };
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes, positions,
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges();
+  const offEdge = wrapper.querySelector("path.tp-edge.tp-edge-off");
+  assert.ok(offEdge, "expected one .tp-edge.tp-edge-off path");
+  const flow = wrapper.querySelectorAll("path.tp-edge-flow");
+  assert.equal(flow.length, 0,
+    "off-state edge must NOT render a flow overlay");
+});
+
+
+test("renderGraph: auto-armed effector (mode=auto, state=off) renders a plain static edge", async () => {
+  // The "armed but quiet" middle state — auto rules are loaded but
+  // the effector isn't on right now. Plain solid line in the standby
+  // colour, no flow, no muting. Confirms the off-state styling is
+  // only applied to MANUALLY off effectors, not auto-armed ones.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const nodes = [
+    { id: "hub", kind: "hub", sensors: {} },
+    {
+      id: "effector:armed",
+      kind: "effector",
+      parent: "hub",
+      effector_type: "fan",
+      mode: "auto",
+      state: "off",
+    },
+  ];
+  const positions = {
+    hub: { x: 0, y: 0 },
+    "effector:armed": { x: 0, y: -300 },
+  };
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes, positions,
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges();
+  const base = wrapper.querySelectorAll("path.tp-edge");
+  assert.equal(base.length, 1, "expected exactly one edge path");
+  assert.ok(!base[0].classList.contains("tp-edge-off"),
+    "auto-armed edge must NOT carry the .tp-edge-off class");
+  const flow = wrapper.querySelectorAll("path.tp-edge-flow");
+  assert.equal(flow.length, 0,
+    "auto-armed edge must NOT render a flow overlay");
+});
+
+
 test("renderGraph: a hub + one effector produces exactly one tp-edge path", async () => {
   const dom = new JSDOM("<!doctype html><html><body></body></html>");
   const { renderGraph } = await import("../../static/js/topology/graph.mjs");
