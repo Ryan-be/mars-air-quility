@@ -490,7 +490,7 @@ export async function boot({ fetchFn = fetch } = {}) {
   }
 
   function mountGraph() {
-    const wrap = renderGraph({
+    const { wrapper: wrap, finaliseEdges } = renderGraph({
       nodes: store.nodes,
       positions: store.positions,
       viewport: store.viewport,
@@ -502,6 +502,11 @@ export async function boot({ fetchFn = fetch } = {}) {
       },
     });
     graph.replaceChildren(wrap);
+    // Edges are built AFTER the wrapper is mounted so the post-mount
+    // `getBoundingClientRect()` pass returns real card sizes. Detached
+    // elements have zero-size rects, which would force every anchor
+    // to fall back to the stale `_cardHalfSize` estimates.
+    finaliseEdges();
     // Re-wire interaction handlers on every render — they hold
     // closures over the now-stale element references otherwise.
     setupPan({

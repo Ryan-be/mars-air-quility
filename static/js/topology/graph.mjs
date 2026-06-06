@@ -40,6 +40,23 @@
 const NODE_CARD_W = 200;
 const NODE_CARD_H = 100;
 
+// Outset gap between the edge endpoint and the card boundary.
+// `anchorOn` lands the line exactly on the card border; the renderer
+// pushes each anchor `EDGE_OUTSET_PX` further outward so the visible
+// stroke stops just outside the rounded border, leaving a clean gap.
+// Exported so tests can assert "stops 6px outside the card edge"
+// without baking the magic number into the test.
+export const EDGE_OUTSET_PX = 6;
+
+// Perpendicular bias for the direction-aware bezier handles. The
+// handle projects 100% along the edge vector + this fraction of the
+// magnitude on the perpendicular (vertical/horizontal) axis so a
+// vertical edge gets a gentle S-curve instead of the wide horizontal
+// loop the old "always horizontal handle" formula produced. 0.35 was
+// picked by eye on the topology page — 0.2 felt flat, 0.5 made
+// near-vertical edges bow too far.
+export const BEZIER_PERP_BIAS = 0.35;
+
 
 // ─── Pure edge maths ──────────────────────────────────────────────────
 
@@ -64,7 +81,21 @@ export function edgePath(a, b, style) {
     const dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     const handle = Math.min(160, Math.max(40, len * 0.4));
-    return `M${a.x} ${a.y} C${a.x + handle} ${a.y} ${b.x - handle} ${b.y} ${b.x} ${b.y}`;
+    if (len === 0) {
+      return `M${a.x} ${a.y} C${a.x} ${a.y} ${b.x} ${b.y} ${b.x} ${b.y}`;
+    }
+    // Direction-aware handle: project mostly along the edge vector
+    // with a small perpendicular bias so a vertical edge bows gently
+    // rather than swinging out sideways like the old horizontal-only
+    // handle did. For horizontal edges the perpendicular component is
+    // ~0 (uy≈0), so the formula collapses to the previous behaviour.
+    const ux = dx / len;
+    const uy = dy / len;
+    const c1x = a.x + ux * handle;
+    const c1y = a.y + uy * handle * BEZIER_PERP_BIAS;
+    const c2x = b.x - ux * handle;
+    const c2y = b.y - uy * handle * BEZIER_PERP_BIAS;
+    return `M${a.x} ${a.y} C${c1x} ${c1y} ${c2x} ${c2y} ${b.x} ${b.y}`;
   }
   return `M${a.x} ${a.y} L${b.x} ${b.y}`;
 }
@@ -132,8 +163,16 @@ export function edgeColorFor(parent, child) {
 
 
 /**
- * Estimate card half-size for edge anchoring. Hub gets a bigger box
- * (more telemetry tiles + sparkline), effectors are smallest.
+ * Fall-back card half-size for edge anchoring. Used when the post-
+ * mount `getBoundingClientRect()` measurement returns 0 (e.g. the
+ * graph host is `display:none` at mount time, or the test runs under
+ * JSDOM which never lays out elements). Hub gets a bigger box (more
+ * telemetry tiles + sparkline), effectors are smallest.
+ *
+ * Real production sizes are picked up by `_measureCardSizes` once the
+ * wrapper is in the live DOM — that path is preferred whenever the
+ * measurement is non-zero so the edge endpoints track the actual
+ * rendered card size, not these stale estimates.
  */
 function _cardHalfSize(kind) {
   if (kind === "hub") return { w: 240 / 2, h: 130 / 2 };
@@ -143,37 +182,103 @@ function _cardHalfSize(kind) {
 
 
 /**
- * Render the full graph (edges + node placeholders) into a fresh
- * detached wrapper element. The caller mounts the returned element
- * into `#tp-graph-host` (or replaces the existing inner content).
+ * Push an anchor `pad` pixels further outward along the same axis it
+ * exited the card on. Lets the visible edge stop `pad` pixels OUTSIDE
+ * the card's rounded border so the line doesn't appear to grow out of
+ * the card's interior.
  *
- * @param {object} args
- * @param {Array} args.nodes        Full topology node list.
- * @param {Object} args.positions   `{id: {x, y}}` world positions.
- * @param {{x: number, y: number, k: number}} args.viewport
- * @param {Document} args.ownerDocument
- * @param {object} [args.handlers]  Optional callbacks for node cards.
- * @returns {HTMLElement}
+ * `anchor` is the on-border point computed by `anchorOn(centre, …)`.
+ * The exit axis is whichever of (x, y) differs from the centre — we
+ * scale the offset along that axis by `(d + pad) / d` so a hub-to-
+ * effector edge that exits the top edge gets pushed up, not sideways.
+ *
+ * @param {{x: number, y: number}} anchor On-border point.
+ * @param {{x: number, y: number}} centre Card centre.
+ * @param {number} pad                    Outward offset, px.
+ * @returns {{x: number, y: number}}
  */
-export function renderGraph({ nodes, positions, viewport, ownerDocument, handlers = {} }) {
-  const doc = ownerDocument || document;
+function _outset(anchor, centre, pad) {
+  if (pad === 0) return { x: anchor.x, y: anchor.y };
+  const ox = anchor.x - centre.x;
+  const oy = anchor.y - centre.y;
+  const mag = Math.hypot(ox, oy);
+  if (mag === 0) return { x: anchor.x, y: anchor.y };
+  // Pure radial outset: push by `pad` along the anchor-from-centre
+  // unit vector. Numerically identical to the axis-scaled formulation
+  // when the anchor is on a card-edge midpoint, and behaves cleanly
+  // near the corners too.
+  return {
+    x: anchor.x + (ox / mag) * pad,
+    y: anchor.y + (oy / mag) * pad,
+  };
+}
 
-  const inner = doc.createElement("div");
-  inner.className = "tp-graph-inner";
-  applyViewport(inner, viewport);
 
-  // ── SVG layer: edges only ────────────────────────────────────────
+/**
+ * Read the real rendered half-size of every `.tp-node` inside
+ * `rootEl` and return a `Map<nodeId, {w, h}>`. Used by `finaliseEdges`
+ * so the edge anchors track the actual on-screen card size rather
+ * than the stale `_cardHalfSize` estimates (which drift each time
+ * card content changes — e.g. the effector card lost its admin cog
+ * and is now narrower than the 200px estimate).
+ *
+ * Nodes whose `getBoundingClientRect()` returns 0 (not laid out yet
+ * — e.g. a `display:none` parent at mount time, or JSDOM) are omitted
+ * from the map and the renderer falls back to `_cardHalfSize` for
+ * those. The map keys are the node IDs from `dataset.nodeId`.
+ *
+ * @param {HTMLElement} rootEl Wrapper containing `.tp-node` children.
+ * @returns {Map<string, {w: number, h: number}>}
+ */
+function _measureCardSizes(rootEl) {
+  const sizes = new Map();
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return sizes;
+  for (const el of rootEl.querySelectorAll(".tp-node")) {
+    const id = el.dataset && el.dataset.nodeId;
+    if (!id) continue;
+    if (typeof el.getBoundingClientRect !== "function") continue;
+    const rect = el.getBoundingClientRect();
+    // Skip zero-size rects — caller falls back to `_cardHalfSize`.
+    if (!rect || (rect.width === 0 && rect.height === 0)) continue;
+    sizes.set(id, { w: rect.width / 2, h: rect.height / 2 });
+  }
+  return sizes;
+}
+
+
+/**
+ * Build the SVG `<path>` elements for every parent→child edge and
+ * append them into the wrapper's empty `<g class="tp-edges">`. Pulled
+ * out of the main render so it can run AFTER `wrapper` is mounted in
+ * the live DOM — that's when `getBoundingClientRect()` returns real
+ * sizes instead of zeros.
+ *
+ * @param {HTMLElement} wrapper    The `.tp-graph-inner` element.
+ * @param {object} ctx
+ * @param {Array} ctx.nodes
+ * @param {Object} ctx.positions
+ * @param {Document} ctx.doc
+ * @param {(rootEl: HTMLElement) => Map<string, {w,h}>} [ctx.measure]
+ *   Override for `_measureCardSizes` — exists so tests can stub the
+ *   measurement without trying to make JSDOM actually lay out cards.
+ */
+function _finaliseEdges(wrapper, ctx) {
+  const { nodes, positions, doc } = ctx;
+  const measureFn = ctx.measure || _measureCardSizes;
+  const edgesG = wrapper.querySelector("g.tp-edges");
+  if (!edgesG) return;
+  // Clear any previous paths so a re-run (e.g. after a drag) doesn't
+  // accumulate stale edges on top of the new ones.
+  while (edgesG.firstChild) edgesG.removeChild(edgesG.firstChild);
+
+  const sizes = measureFn(wrapper);
+  const halfFor = (node) => {
+    const measured = sizes.get(node.id);
+    if (measured && measured.w > 0 && measured.h > 0) return measured;
+    return _cardHalfSize(node.kind);
+  };
+
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const svg = doc.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "tp-graph-svg");
-  // viewBox is centred on the origin so world coords map directly to
-  // pixels. The wrapper transform handles pan/zoom.
-  svg.setAttribute("xmlns", SVG_NS);
-  svg.setAttribute("overflow", "visible");
-
-  const edgesG = doc.createElementNS(SVG_NS, "g");
-  edgesG.setAttribute("class", "tp-edges");
-
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
   for (const child of nodes) {
     if (!child.parent) continue;
@@ -182,10 +287,14 @@ export function renderGraph({ nodes, positions, viewport, ownerDocument, handler
     const aPos = positions[parent.id];
     const bPos = positions[child.id];
     if (!aPos || !bPos) continue;
-    const sizeP = _cardHalfSize(parent.kind);
-    const sizeC = _cardHalfSize(child.kind);
-    const aAnc = anchorOn(aPos, bPos, sizeP.w, sizeP.h);
-    const bAnc = anchorOn(bPos, aPos, sizeC.w, sizeC.h);
+    const sizeP = halfFor(parent);
+    const sizeC = halfFor(child);
+    const aAnc = _outset(
+      anchorOn(aPos, bPos, sizeP.w, sizeP.h), aPos, EDGE_OUTSET_PX,
+    );
+    const bAnc = _outset(
+      anchorOn(bPos, aPos, sizeC.w, sizeC.h), bPos, EDGE_OUTSET_PX,
+    );
     const colour = edgeColorFor(parent, child);
     const d = edgePath(aAnc, bAnc, "bezier");
     const path = doc.createElementNS(SVG_NS, "path");
@@ -196,6 +305,50 @@ export function renderGraph({ nodes, positions, viewport, ownerDocument, handler
     path.setAttribute("fill", "none");
     edgesG.appendChild(path);
   }
+}
+
+
+/**
+ * Render the full graph (edges + node placeholders) into a fresh
+ * detached wrapper element. The caller mounts the returned `wrapper`
+ * into `#tp-graph-host` then calls `finaliseEdges()` so the edge
+ * geometry is computed from the freshly-mounted cards' real sizes
+ * (`getBoundingClientRect()` returns zero on a detached element, so
+ * the work HAS to wait until after the wrapper is in the live DOM).
+ *
+ * Returns `{ wrapper, finaliseEdges }`. Existing tests that only
+ * cared about the wrapper used to do `const wrap = renderGraph(...)`;
+ * they now do `const { wrapper, finaliseEdges } = renderGraph(...)`
+ * and call `finaliseEdges()` to populate the edges before asserting.
+ *
+ * @param {object} args
+ * @param {Array} args.nodes        Full topology node list.
+ * @param {Object} args.positions   `{id: {x, y}}` world positions.
+ * @param {{x: number, y: number, k: number}} args.viewport
+ * @param {Document} args.ownerDocument
+ * @param {object} [args.handlers]  Optional callbacks for node cards.
+ * @returns {{wrapper: HTMLElement, finaliseEdges: (opts?: object) => void}}
+ */
+export function renderGraph({ nodes, positions, viewport, ownerDocument, handlers = {} }) {
+  const doc = ownerDocument || document;
+
+  const inner = doc.createElement("div");
+  inner.className = "tp-graph-inner";
+  applyViewport(inner, viewport);
+
+  // ── SVG layer: empty edges group ─────────────────────────────────
+  // The actual `<path>` elements get filled in by `finaliseEdges`
+  // once the wrapper is mounted — see Pass 2 below.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "tp-graph-svg");
+  // viewBox is centred on the origin so world coords map directly to
+  // pixels. The wrapper transform handles pan/zoom.
+  svg.setAttribute("xmlns", SVG_NS);
+  svg.setAttribute("overflow", "visible");
+
+  const edgesG = doc.createElementNS(SVG_NS, "g");
+  edgesG.setAttribute("class", "tp-edges");
   svg.appendChild(edgesG);
   inner.appendChild(svg);
 
@@ -224,7 +377,14 @@ export function renderGraph({ nodes, positions, viewport, ownerDocument, handler
   }
   inner.appendChild(nodesLayer);
 
-  return inner;
+  function finaliseEdges(opts = {}) {
+    _finaliseEdges(inner, {
+      nodes, positions, doc,
+      measure: opts.measure,
+    });
+  }
+
+  return { wrapper: inner, finaliseEdges };
 }
 
 

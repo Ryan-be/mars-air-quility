@@ -15,6 +15,8 @@ import {
   edgePath,
   anchorOn,
   edgeColorFor,
+  EDGE_OUTSET_PX,
+  BEZIER_PERP_BIAS,
 } from "../../static/js/topology/graph.mjs";
 
 
@@ -95,16 +97,27 @@ test("renderGraph: a hub + one effector produces exactly one tp-edge path", asyn
     hub: { x: 0, y: 0 },
     "effector:1": { x: 0, y: -320 },
   };
-  const wrap = renderGraph({
+  const { wrapper, finaliseEdges } = renderGraph({
     nodes,
     positions,
     viewport: { x: 0, y: 0, k: 1 },
     ownerDocument: dom.window.document,
   });
-  const edges = wrap.querySelectorAll("path.tp-edge");
+  // Pre-mount the wrapper isn't strictly required for this assertion
+  // (the renderer fills `<g class="tp-edges">` synchronously from
+  // `finaliseEdges`), but matching the production order keeps the
+  // test honest about how `page.mjs` actually drives the API.
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges();
+  const edges = wrapper.querySelectorAll("path.tp-edge");
   assert.equal(edges.length, 1, "expected exactly 1 edge path");
+  // Wrapper should hold exactly one tp-edges group + one tp-nodes-layer.
+  assert.equal(wrapper.querySelectorAll("g.tp-edges").length, 1,
+    "wrapper should hold exactly one tp-edges group");
+  assert.equal(wrapper.querySelectorAll(".tp-nodes-layer").length, 1,
+    "wrapper should hold exactly one tp-nodes-layer");
   // The node layer should also exist with two placeholder divs.
-  const nodeDivs = wrap.querySelectorAll(".tp-node");
+  const nodeDivs = wrapper.querySelectorAll(".tp-node");
   assert.equal(nodeDivs.length, 2, "expected 2 node divs (hub + effector)");
 });
 
@@ -112,7 +125,7 @@ test("renderGraph: a hub + one effector produces exactly one tp-edge path", asyn
 test("renderGraph: applies viewport via inner transform", async () => {
   const dom = new JSDOM("<!doctype html><html><body></body></html>");
   const { renderGraph } = await import("../../static/js/topology/graph.mjs");
-  const wrap = renderGraph({
+  const { wrapper } = renderGraph({
     nodes: [{ id: "hub", kind: "hub", sensors: {} }],
     positions: { hub: { x: 0, y: 0 } },
     viewport: { x: 100, y: 200, k: 0.5 },
@@ -121,10 +134,10 @@ test("renderGraph: applies viewport via inner transform", async () => {
   // renderGraph returns the .tp-graph-inner element directly — the
   // caller is responsible for mounting it inside the host. The
   // transform sits on the returned element itself.
-  assert.ok(wrap.classList.contains("tp-graph-inner"),
+  assert.ok(wrapper.classList.contains("tp-graph-inner"),
     "returned element should be the .tp-graph-inner wrapper");
-  assert.match(wrap.style.transform, /translate\(100px,\s*200px\)/);
-  assert.match(wrap.style.transform, /scale\(0\.5\)/);
+  assert.match(wrapper.style.transform, /translate\(100px,\s*200px\)/);
+  assert.match(wrapper.style.transform, /scale\(0\.5\)/);
 });
 
 
@@ -590,4 +603,231 @@ test("setupNodeDrag: <2px movement triggers onClick(nodeId) instead of onChange"
   }));
   assert.equal(clickedId, "grow:1", "onClick should fire with nodeId");
   assert.equal(changeCalls, 0, "onChange should NOT fire on click");
+});
+
+
+// ─── Task C — edge routing fixes ──────────────────────────────────────
+
+
+function _firstMoveTo(d) {
+  // Parse the initial `M<x> <y>` command from an SVG path `d` string.
+  const m = (d || "").match(/^M(-?[\d.]+)\s+(-?[\d.]+)/);
+  if (!m) return null;
+  return { x: Number(m[1]), y: Number(m[2]) };
+}
+
+
+function _firstCubicControls(d) {
+  // Parse the cubic Bézier control points from `M<sx> <sy> C<c1x> <c1y> <c2x> <c2y> <ex> <ey>`.
+  const m = (d || "").match(
+    /^M(-?[\d.]+)\s+(-?[\d.]+)\s+C(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)/,
+  );
+  if (!m) return null;
+  return {
+    start: { x: Number(m[1]), y: Number(m[2]) },
+    c1: { x: Number(m[3]), y: Number(m[4]) },
+    c2: { x: Number(m[5]), y: Number(m[6]) },
+    end: { x: Number(m[7]), y: Number(m[8]) },
+  };
+}
+
+
+test("edge path stops EDGE_OUTSET_PX outside the source card edge", async () => {
+  // Source node centred at (0,0) with measured size 200×100 — half-W
+  // is 100. Target sits 500px to the right at (500, 0). anchorOn picks
+  // the right edge so the on-border anchor is x=100; the renderer
+  // pushes it `EDGE_OUTSET_PX` further out so the visible stroke
+  // starts at x = 100 + EDGE_OUTSET_PX. EDGE_OUTSET_PX is the canonical
+  // gap constant — the test pulls it from the module rather than
+  // hard-coding 6 so a future tweak doesn't silently desync.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const nodes = [
+    { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    {
+      id: "effector:1", kind: "effector", parent: "hub",
+      label: "Fan", effector_type: "fan", mode: "auto", current_state: "off",
+    },
+  ];
+  const positions = {
+    hub: { x: 0, y: 0 },
+    "effector:1": { x: 500, y: 0 },
+  };
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes, positions,
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  dom.window.document.body.appendChild(wrapper);
+  // Stub the measurement so the test doesn't depend on JSDOM layout
+  // (which always reports zeros). Hub gets the canonical 200×100; the
+  // effector size doesn't matter for this assertion.
+  finaliseEdges({
+    measure: () => new Map([
+      ["hub", { w: 100, h: 50 }],
+      ["effector:1", { w: 100, h: 50 }],
+    ]),
+  });
+  const path = wrapper.querySelector("path.tp-edge");
+  assert.ok(path, "expected an edge path after finaliseEdges");
+  const start = _firstMoveTo(path.getAttribute("d"));
+  assert.ok(start, "edge path's M command parses");
+  // Expected start: half-W + EDGE_OUTSET_PX = 100 + 6 = 106 (or
+  // whatever the constant is). y stays on the centre line so y=0.
+  assert.ok(
+    Math.abs(start.x - (100 + EDGE_OUTSET_PX)) < 1e-6,
+    `expected start.x = 100 + EDGE_OUTSET_PX = ${100 + EDGE_OUTSET_PX}, got ${start.x}`,
+  );
+  assert.ok(Math.abs(start.y) < 1e-6, `expected start.y ≈ 0, got ${start.y}`);
+});
+
+
+test("bezier handles bow along edge direction for vertical edges", () => {
+  // For a vertical-dominated edge the handles must project mostly
+  // along the edge (in Y) with only a small perpendicular bias —
+  // otherwise the curve "curls out to the side" (user-reported bug).
+  // Reasonable assertion: the handle's distance-from-midpoint is
+  // bigger in Y than in X, i.e. the bow is along the cable not across
+  // it.
+  const a = { x: 0, y: 0 };
+  const b = { x: 0, y: 500 };
+  const d = edgePath(a, b, "bezier");
+  const ctrls = _firstCubicControls(d);
+  assert.ok(ctrls, "bezier path parses into 4 cubic-Bézier points");
+  const midX = (a.x + b.x) / 2;
+  const midY = (a.y + b.y) / 2;
+  // Both handles must bow along the edge (Y) not across it (X).
+  for (const h of [ctrls.c1, ctrls.c2]) {
+    assert.ok(
+      Math.abs(h.x - midX) < Math.abs(h.y - midY),
+      `vertical edge handle should bow along Y, got handle=(${h.x},${h.y}) mid=(${midX},${midY})`,
+    );
+  }
+  // Spot-check the perpendicular bias formula: with len=500 the
+  // handle magnitude is min(160, max(40, 200)) = 160. c1.y should be
+  // `BEZIER_PERP_BIAS * 160 = 56` (uy=1). Use a generous epsilon so a
+  // future micro-tweak to the bias only fails the explicit
+  // assertion below, not this one.
+  assert.ok(
+    Math.abs(ctrls.c1.y - 160 * BEZIER_PERP_BIAS) < 1e-6,
+    `c1.y should equal handle*BEZIER_PERP_BIAS = ${160 * BEZIER_PERP_BIAS}, got ${ctrls.c1.y}`,
+  );
+});
+
+
+test("bezier handles for horizontal edges keep the old horizontal shape", () => {
+  // Regression check: the direction-aware formula must collapse to
+  // the previous behaviour for a purely-horizontal edge. With uy=0
+  // the perpendicular bias term zeroes out and c1.y === a.y (and
+  // c2.y === b.y). This matches the visual we shipped today, so
+  // operators shouldn't see ANY change to horizontal cables.
+  const a = { x: 0, y: 100 };
+  const b = { x: 400, y: 100 };
+  const ctrls = _firstCubicControls(edgePath(a, b, "bezier"));
+  assert.ok(ctrls);
+  assert.equal(ctrls.c1.y, a.y, "horizontal-edge c1.y stays on the a-y line");
+  assert.equal(ctrls.c2.y, b.y, "horizontal-edge c2.y stays on the b-y line");
+});
+
+
+test("measured card sizes override the kind fallback", async () => {
+  // The renderer used to read card sizes from a hardcoded
+  // `_cardHalfSize(kind)` table — those estimates fell out of sync
+  // with the real cards (the effector card got smaller after the
+  // admin cog was removed, so edges now land *inside* the card).
+  // Fix: after the wrapper is mounted, `_measureCardSizes()` reads
+  // each card's real `getBoundingClientRect()` and the renderer
+  // uses those over the kind fallback.
+  //
+  // This test stubs `measure` to return a LARGER size for the hub
+  // than the kind fallback and asserts the resulting edge starts
+  // further from the hub centre. If the renderer were ignoring the
+  // measurement we'd see the fallback distance instead.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const nodes = [
+    { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    {
+      id: "effector:1", kind: "effector", parent: "hub",
+      label: "Fan", effector_type: "fan", mode: "auto", current_state: "off",
+    },
+  ];
+  const positions = {
+    hub: { x: 0, y: 0 },
+    "effector:1": { x: 800, y: 0 },
+  };
+  // The kind fallback for hub is half-W = 240/2 = 120. The stub
+  // returns half-W = 200 — substantially larger so the assertion is
+  // robust against off-by-one rounding inside `anchorOn`.
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes, positions,
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges({
+    measure: () => new Map([
+      ["hub",         { w: 200, h: 100 }],   // larger than 120 fallback
+      ["effector:1",  { w: 100, h: 50 }],
+    ]),
+  });
+  const measuredStart = _firstMoveTo(
+    wrapper.querySelector("path.tp-edge").getAttribute("d"),
+  );
+  // Now re-run with NO measurement — falls back to the kind table.
+  finaliseEdges({ measure: () => new Map() });
+  const fallbackStart = _firstMoveTo(
+    wrapper.querySelector("path.tp-edge").getAttribute("d"),
+  );
+  assert.ok(measuredStart && fallbackStart);
+  // Edge runs to the right, so a bigger hub half-W pushes the start
+  // anchor further right (larger x).
+  assert.ok(
+    measuredStart.x > fallbackStart.x,
+    `measured-size start (${measuredStart.x}) should be > fallback start (${fallbackStart.x})`,
+  );
+  // Sanity-check the numbers: measured = 200 + 6 = 206; fallback =
+  // 120 + 6 = 126.
+  assert.ok(
+    Math.abs(measuredStart.x - (200 + EDGE_OUTSET_PX)) < 1e-6,
+    `measured start.x ≈ 200 + EDGE_OUTSET_PX, got ${measuredStart.x}`,
+  );
+  assert.ok(
+    Math.abs(fallbackStart.x - (120 + EDGE_OUTSET_PX)) < 1e-6,
+    `fallback start.x ≈ 120 + EDGE_OUTSET_PX, got ${fallbackStart.x}`,
+  );
+});
+
+
+test("renderGraph returns { wrapper, finaliseEdges } that builds edges only after call", async () => {
+  // The two-pass approach: Pass 1 returns the wrapper with an EMPTY
+  // `<g class="tp-edges">` placeholder; Pass 2 (finaliseEdges) is
+  // what actually populates the path elements. This test confirms
+  // the contract page.mjs::mountGraph depends on.
+  const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const { renderGraph } = await import("../../static/js/topology/graph.mjs");
+  const { wrapper, finaliseEdges } = renderGraph({
+    nodes: [
+      { id: "hub", kind: "hub", sensors: {} },
+      {
+        id: "effector:1", kind: "effector", parent: "hub",
+        mode: "auto", current_state: "off",
+      },
+    ],
+    positions: {
+      hub: { x: 0, y: 0 },
+      "effector:1": { x: 200, y: 0 },
+    },
+    viewport: { x: 0, y: 0, k: 1 },
+    ownerDocument: dom.window.document,
+  });
+  // Pass 1: nodes are present but the edges group is empty.
+  assert.equal(wrapper.querySelectorAll(".tp-node").length, 2);
+  assert.equal(wrapper.querySelectorAll("path.tp-edge").length, 0,
+    "edges should be empty until finaliseEdges() runs");
+  // Pass 2: edges materialise.
+  dom.window.document.body.appendChild(wrapper);
+  finaliseEdges();
+  assert.equal(wrapper.querySelectorAll("path.tp-edge").length, 1,
+    "expected 1 edge after finaliseEdges()");
 });
