@@ -465,12 +465,14 @@ test("boot: graph host contains a .tp-minimap after mount (Task F)", async () =>
 });
 
 
-test("boot: graph host contains a .tp-tweaks panel after mount (Task G)", async () => {
-  // After boot the graph host should contain the bottom-right Tweaks
-  // panel — mounted as a sibling of the pan/zoom wrapper alongside
-  // the legend + minimap so it stays pinned to the viewport corner.
-  // The panel reads/writes the persisted tweaks dict via the page
-  // boot's onChange callback (page.mjs::_applyTweaks).
+test("boot: topbar contains a Display options button + dropdown panel after mount (Task G + H)", async () => {
+  // After boot the topbar must carry the ⚙ Display options button (a
+  // direct sibling of Re-arrange / Recenter). Clicking the button
+  // reveals a .tp-display-panel inside the .tp-display-dropdown
+  // container — that's the panel the page boot mounts ONCE at
+  // startup. The localStorage round-trip + _applyTweaks wiring are
+  // unchanged from the floating-panel Task G build; only the
+  // placement moved.
   const dom = _newDom();
   global.EventSource = _mockEventSourceCtor();
   await boot({ fetchFn: _mockFetch({
@@ -478,13 +480,23 @@ test("boot: graph host contains a .tp-tweaks panel after mount (Task G)", async 
     grows: [], effectors: [], layout: {},
   }) });
   const doc = dom.window.document;
-  const graph = doc.getElementById("tp-graph-host");
-  const tweaks = graph.querySelector(".tp-tweaks");
-  assert.ok(tweaks,
-    "graph host contains the bottom-right .tp-tweaks panel");
-  // Sibling of .tp-graph-inner (host-level, not inside the world).
-  assert.equal(tweaks.parentElement, graph,
-    ".tp-tweaks is a direct child of the graph host (not the world wrap)");
+  const topbar = doc.getElementById("tp-topbar-host");
+  const btn = topbar.querySelector(".tp-display-options-btn");
+  assert.ok(btn, "topbar contains the .tp-display-options-btn");
+  const dropdown = topbar.querySelector(".tp-display-dropdown");
+  assert.ok(dropdown, "topbar contains a .tp-display-dropdown container");
+  // Page boot mounts the panel into the dropdown at startup, so the
+  // panel is present even before the operator opens the dropdown
+  // (the dropdown itself stays `hidden` until clicked).
+  const panel = dropdown.querySelector(".tp-display-panel");
+  assert.ok(panel,
+    "the dropdown contains the .tp-display-panel after boot");
+  // Click the button — dropdown becomes visible, panel is reachable.
+  assert.equal(dropdown.hidden, true,
+    "dropdown starts hidden until the operator clicks the button");
+  btn.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  assert.equal(dropdown.hidden, false,
+    "dropdown unhides on click — panel is now visible");
 });
 
 

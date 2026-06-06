@@ -34,7 +34,9 @@ import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
 import { renderMinimap } from "./components/minimap.mjs";
-import { renderTweaksPanel } from "./components/tweaks-panel.mjs";
+import {
+  renderDisplayOptionsPanel,
+} from "./components/tweaks-panel.mjs";
 import { loadTweaks, saveTweaks } from "./tweaks-store.mjs";
 import { computeStats } from "./stats.mjs";
 import { subscribe } from "./sse.mjs";
@@ -319,12 +321,13 @@ export async function boot({ fetchFn = fetch } = {}) {
   // in sync.
   let _lastMinimap = null;
 
-  // `_lastLegend` + `_lastTweaksPanel` track the most recently mounted
-  // corner-widget roots so _applyTweaks (Task G) can flip their
-  // `display` style on showLegend / showMinimap changes without forcing
-  // a full mountGraph re-render. Repointed by every mountGraph call.
+  // `_lastLegend` tracks the most recently mounted legend root so
+  // _applyTweaks (Task G) can flip its `display` style on showLegend
+  // changes without forcing a full mountGraph re-render. Repointed by
+  // every mountGraph call. (Task H moved the display-options panel
+  // into the topbar dropdown — it's mounted ONCE at boot now and
+  // doesn't need re-pointing on every re-render.)
   let _lastLegend = null;
-  let _lastTweaksPanel = null;
 
   /**
    * Re-pan the main viewport so the given world coordinate lands at
@@ -382,6 +385,26 @@ export async function boot({ fetchFn = fetch } = {}) {
     }
   }
 
+  // Display options panel is built ONCE and re-attached to the topbar
+  // dropdown on every mountTopbar(). Building it once means the
+  // operator's in-progress focus / hover state survives the topbar
+  // re-renders that fire on every SSE rollup tick.
+  let _displayOptionsPanel = null;
+
+  function _ensureDisplayOptionsPanel() {
+    if (_displayOptionsPanel) return _displayOptionsPanel;
+    _displayOptionsPanel = renderDisplayOptionsPanel({
+      initial: tweaks,
+      onChange: (key, value, allTweaks) => {
+        Object.assign(tweaks, allTweaks);
+        saveTweaks(allTweaks);
+        _applyTweaks(allTweaks);
+      },
+      ownerDocument: document,
+    });
+    return _displayOptionsPanel;
+  }
+
   function mountTopbar() {
     if (!topbar) return;
     const stats = computeStats(store.nodes);
@@ -391,6 +414,14 @@ export async function boot({ fetchFn = fetch } = {}) {
       zoomLevel: store.viewport.k,
       onZoomIn: () => _zoomButtonStep(BUTTON_ZOOM_FACTOR),
       onZoomOut: () => _zoomButtonStep(1 / BUTTON_ZOOM_FACTOR),
+      onOpenDisplayOptions: (dropdownHost) => {
+        // The topbar invokes this ONCE after mount with the empty
+        // .tp-display-dropdown container. We append our panel into it;
+        // subsequent re-mounts re-attach the SAME panel node so its
+        // internal state (focus, in-progress radio choice) survives.
+        const panel = _ensureDisplayOptionsPanel();
+        dropdownHost.appendChild(panel);
+      },
       onRearrange: async () => {
         // Phase 11 Task 11.2 — wipe the server-side persisted positions
         // AND re-run autoLayout client-side. Admin-only gated locally
@@ -698,30 +729,17 @@ export async function boot({ fetchFn = fetch } = {}) {
     minimap.style.display = tweaks.showMinimap ? "" : "none";
     graph.appendChild(minimap);
     _lastMinimap = minimap;
-    // ── Bottom-right Tweaks panel (Task G) ────────────────────────
-    // Floating control panel for canvas appearance. Mounted as a
-    // sibling of the pan/zoom wrapper alongside legend + minimap.
-    // Position pinned via CSS (bottom:152px, right:16px) so it sits
-    // ABOVE the minimap — see topology.css `.tp-tweaks`.
-    const tweaksPanel = renderTweaksPanel({
-      initial: tweaks,
-      onChange: (key, value, allTweaks) => {
-        Object.assign(tweaks, allTweaks);
-        saveTweaks(allTweaks);
-        _applyTweaks(allTweaks);
-      },
-      ownerDocument: document,
-    });
-    graph.appendChild(tweaksPanel);
-    _lastTweaksPanel = tweaksPanel;
+    // Display options panel (Task H) is mounted into the topbar
+    // dropdown — see mountTopbar's onOpenDisplayOptions wiring. It is
+    // NOT a child of the graph host anymore.
+    //
     // Reflect persisted state onto the graph host as data-attributes so
     // CSS reactive rules pick them up — see _applyTweaks for the
     // attribute-level wiring. This handles both first paint AND
     // re-paints (mountGraph runs on viewport changes, drags, etc.).
     // skipRemount=true breaks the recursion: mountGraph just rendered
     // with the current edgeStyle, so kicking off another mountGraph
-    // would be pure waste (and would re-build the freshly-mounted
-    // tweaks panel + lose its collapse state).
+    // would be pure waste.
     _applyTweaks(tweaks, { skipRemount: true });
     // Re-wire interaction handlers on every render — they hold
     // closures over the now-stale element references otherwise.

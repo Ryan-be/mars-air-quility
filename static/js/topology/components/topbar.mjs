@@ -13,6 +13,11 @@
  *     <div class="tp-stat">…Auto vs Forced: 3 / 1…</div>
  *
  *     <button data-action="rearrange">⟲ Re-arrange</button>
+ *     <div class="tp-display-options-cell">
+ *       <button data-action="display-options" aria-haspopup="true"
+ *               aria-expanded="false">⚙ Display options</button>
+ *       <div class="tp-display-dropdown" hidden></div>     ← page.mjs fills
+ *     </div>
  *     <button data-action="recenter">⌖ Recenter</button>
  *     <div class="tp-zoom-widget">
  *       <button data-action="zoom-in">+</button>
@@ -39,6 +44,18 @@
  * orchestrator can refresh the level readout on every wheel tick
  * without a full topbar re-render (which would churn the entire row
  * 5x per second on trackpad scroll).
+ *
+ * ─── Display options dropdown (Task H) ─────────────────────────────
+ *
+ * The ⚙ Display options button anchors a click-to-toggle dropdown that
+ * hosts the canvas-appearance controls (previously a floating bottom-
+ * right Tweaks panel). The topbar OWNS the open/close state — it adds
+ * a document-level pointerdown listener while open to detect outside
+ * clicks, and an ESC listener so the operator can close without
+ * mousing back to the button. The PAGE owns the dropdown's contents:
+ * page.mjs hands the topbar a fully-built panel via
+ * `setDisplayOptionsContent(node)` once at startup, so internal panel
+ * state (focus, in-progress radio change) survives open/close cycles.
  */
 
 
@@ -88,11 +105,17 @@ function _renderActionButton(doc, action, label, onClick) {
  * @param {Function} opts.onZoomOut   Click handler for the − zoom button.
  * @param {number}   [opts.zoomLevel=1.0] Current viewport.k for the level readout.
  * @param {Function} opts.onAddEffector Click handler for the + button.
+ * @param {Function} [opts.onOpenDisplayOptions] Called ONCE after mount
+ *        with the `.tp-display-dropdown` container element so the caller
+ *        can append the panel's controls to it. The topbar owns the
+ *        container's open/close state; the caller owns its contents.
  * @param {Document} [opts.doc=document] Owner document (tests pass JSDOM).
  * @returns {HTMLElement} The `<header class="tp-topbar-inner">` element.
  *   The returned element carries an `updateZoomLevel(k)` method that
  *   re-paints just the `.tp-zoom-level` span — used by the page boot to
  *   refresh the readout on every wheel tick without a full re-render.
+ *   It also carries `setDisplayOptionsContent(node)` to swap the
+ *   dropdown's contents and `closeDisplayOptions()` to close externally.
  */
 export function renderTopbar({
   stats,
@@ -103,6 +126,7 @@ export function renderTopbar({
   onZoomOut = () => {},
   zoomLevel = 1.0,
   onAddEffector = () => {},
+  onOpenDisplayOptions = null,
   doc = document,
 } = {}) {
   const root = doc.createElement("header");
@@ -153,17 +177,124 @@ export function renderTopbar({
   actions.appendChild(_renderActionButton(
     doc, "rearrange", "⟲ Re-arrange", onRearrange,
   ));
+
+  // ── ⚙ Display options dropdown (Task H) ──────────────────────────
+  // Lives between Re-arrange and Recenter. The cell wrapper carries
+  // `position: relative` (via CSS) so the absolutely-positioned
+  // dropdown anchors to the button rather than the whole topbar.
+  const displayCell = doc.createElement("div");
+  displayCell.className = "tp-display-options-cell";
+
+  const displayBtn = doc.createElement("button");
+  displayBtn.type = "button";
+  displayBtn.className = "tp-topbar-btn tp-display-options-btn";
+  displayBtn.dataset.action = "display-options";
+  displayBtn.setAttribute("aria-haspopup", "true");
+  displayBtn.setAttribute("aria-expanded", "false");
+  // Icon + label spans so the CSS can target each piece individually
+  // (e.g. tighten icon spacing without affecting the label kerning).
+  const dispIcon = doc.createElement("span");
+  dispIcon.className = "tp-display-options-icon";
+  dispIcon.textContent = "⚙";
+  const dispLabel = doc.createElement("span");
+  dispLabel.className = "tp-display-options-label";
+  dispLabel.textContent = "Display options";
+  displayBtn.appendChild(dispIcon);
+  displayBtn.appendChild(dispLabel);
+  displayCell.appendChild(displayBtn);
+
+  const displayDropdown = doc.createElement("div");
+  displayDropdown.className = "tp-display-dropdown";
+  displayDropdown.hidden = true;
+  displayCell.appendChild(displayDropdown);
+
+  actions.appendChild(displayCell);
+
+  // ── Open/close mechanics ────────────────────────────────────────
+  // The topbar owns the dropdown state. Document-level outside-click +
+  // ESC listeners are attached only WHILE OPEN to avoid leaking
+  // listeners across boot cycles (tests re-run boot() against a fresh
+  // DOM so a sticky document listener would survive into the next
+  // test).
+  let _outsidePointerHandler = null;
+  let _keyHandler = null;
+
+  function _isOpen() {
+    return !displayDropdown.hidden;
+  }
+
+  function _closeDropdown() {
+    if (!_isOpen()) return;
+    displayDropdown.hidden = true;
+    displayBtn.setAttribute("aria-expanded", "false");
+    if (_outsidePointerHandler) {
+      doc.removeEventListener("pointerdown", _outsidePointerHandler, true);
+      _outsidePointerHandler = null;
+    }
+    if (_keyHandler) {
+      doc.removeEventListener("keydown", _keyHandler, true);
+      _keyHandler = null;
+    }
+  }
+
+  function _openDropdown() {
+    if (_isOpen()) return;
+    displayDropdown.hidden = false;
+    displayBtn.setAttribute("aria-expanded", "true");
+    // Outside-click closes the dropdown — capture phase so we see the
+    // event before any inner stopPropagation runs. We check the
+    // composed path via `.closest()` so a click on the button itself
+    // (which we let through to its own click handler for toggle) or
+    // inside the dropdown (which the operator expects to keep the
+    // panel open) doesn't trigger a close.
+    _outsidePointerHandler = (ev) => {
+      const t = ev.target;
+      if (t && typeof t.closest === "function" && t.closest(
+        ".tp-display-options-btn, .tp-display-dropdown",
+      )) {
+        return;
+      }
+      _closeDropdown();
+    };
+    doc.addEventListener("pointerdown", _outsidePointerHandler, true);
+    // ESC anywhere on the page closes the dropdown — saves the operator
+    // a round-trip to the button. Capture phase mirrors the pointerdown
+    // listener so an inner stopPropagation can't swallow ESC.
+    _keyHandler = (ev) => {
+      if (ev.key === "Escape" || ev.key === "Esc") {
+        _closeDropdown();
+      }
+    };
+    doc.addEventListener("keydown", _keyHandler, true);
+  }
+
+  function _toggleDropdown() {
+    if (_isOpen()) {
+      _closeDropdown();
+    } else {
+      _openDropdown();
+    }
+  }
+
+  displayBtn.addEventListener("click", (ev) => {
+    // stopPropagation so the outside-click capture listener (attached
+    // to the document AT capture phase) doesn't immediately fire on
+    // the same click and close what we just opened.
+    ev.stopPropagation();
+    _toggleDropdown();
+  });
+
   // ⌖ Recenter — U+2316 position indicator glyph.
   actions.appendChild(_renderActionButton(
     doc, "recenter", "⌖ Recenter", onRecenter,
   ));
 
   // +/level%/− zoom widget. Sits between Recenter and Add Effector so
-  // the tab order reads rearrange → recenter → zoom in → level →
-  // zoom out → add. Buttons share the .tp-topbar-btn visual language
-  // but get an extra .tp-zoom-widget-btn class so the CSS can tighten
-  // padding (single-glyph buttons want a more square hit target than
-  // the wider verb buttons).
+  // the tab order reads rearrange → display options → recenter → zoom
+  // in → level → zoom out → add. Buttons share the .tp-topbar-btn
+  // visual language but get an extra .tp-zoom-widget-btn class so the
+  // CSS can tighten padding (single-glyph buttons want a more square
+  // hit target than the wider verb buttons).
   const zoomWidget = doc.createElement("div");
   zoomWidget.className = "tp-zoom-widget";
 
@@ -209,6 +340,15 @@ export function renderTopbar({
     levelSpan.textContent = `${Math.round((k ?? 1) * 100)}%`;
   };
 
+  // Display options API exposed on the root — the page boot calls
+  // setDisplayOptionsContent() ONCE at startup with the populated
+  // panel; subsequent open/close cycles re-use the same DOM subtree
+  // so the operator's in-progress focus / hover / radio state survives.
+  root.setDisplayOptionsContent = (node) => {
+    displayDropdown.replaceChildren(node);
+  };
+  root.closeDisplayOptions = () => _closeDropdown();
+
   // + Add effector — admin only. Server-side @require_role("admin")
   // already gates POST /api/effectors; hiding the button is purely
   // visual reveal.
@@ -217,5 +357,14 @@ export function renderTopbar({
       doc, "add-effector", "+ Add effector", onAddEffector,
     ));
   }
+
+  // Fire onOpenDisplayOptions ONCE after mount so the caller can fill
+  // the dropdown with its panel. We pass the container itself rather
+  // than calling setDisplayOptionsContent so a caller that appends
+  // multiple children (or wants to mount + later swap) has the option.
+  if (typeof onOpenDisplayOptions === "function") {
+    onOpenDisplayOptions(displayDropdown);
+  }
+
   return root;
 }

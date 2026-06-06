@@ -1,5 +1,5 @@
 /**
- * Bottom-right Tweaks floating panel (Task G).
+ * Display options panel (Task H — formerly the floating Tweaks panel).
  *
  * Vanilla-JS port of the React prototype's <TweaksPanel> at
  * `docs/assets/effector-map-handoff/tweaks-panel.jsx`. The panel lets
@@ -7,6 +7,21 @@
  * topology page; choices persist to localStorage so they survive
  * reload (the persistence lives in ./tweaks-store.mjs — the panel
  * itself stays a pure renderer + onChange caller).
+ *
+ * ─── Placement (Task H change) ─────────────────────────────────────
+ *
+ * Earlier revisions floated this panel in the bottom-right corner of
+ * the canvas. Operator feedback flagged that as "just randomly plonked
+ * there" — the panel now lives as the contents of a TOPBAR DROPDOWN
+ * anchored to a "⚙ Display options" button between Re-arrange and
+ * Recenter. Open/close mechanics + outside-click handling live in
+ * the topbar (components/topbar.mjs); this module just renders the
+ * inner control surface and reports control changes via onChange.
+ *
+ * Because the topbar now owns the dropdown's open/close state, the
+ * panel no longer carries its own collapse button — the operator
+ * closes the dropdown by clicking the button again, clicking outside,
+ * or hitting ESC.
  *
  * ─── Sections ──────────────────────────────────────────────────────
  *
@@ -30,21 +45,17 @@
  *     palette and icon set in production; flipping these mid-session
  *     would churn the visual language of the whole topology page.
  *
- *   - draggable position + clampToViewport — the panel is pinned
- *     bottom-right ABOVE the minimap. Operators don't move it.
+ *   - draggable position + clampToViewport — the panel anchors to a
+ *     topbar button now; the operator doesn't move it.
  *
  *   - postMessage host protocol (__edit_mode_*) — the prototype's
  *     Omelette host is not on the page; the panel is always visible.
  *
- * The collapse `×` button still hides the body in-place; collapsed
- * state lives on the root's `data-collapsed` attribute and is NOT
- * persisted to localStorage. Reload resets to expanded — matches the
- * "always discoverable" affordance the topology page needs.
- *
  * ─── CSS class prefix ──────────────────────────────────────────────
  *
- * `tp-tweaks` (not the prototype's `twk-`) — keeps every selector
- * inside the .tp- topology namespace alongside the legend + minimap.
+ * `tp-display-panel` (was `tp-tweaks`, Task H rename) — keeps every
+ * selector inside the .tp- topology namespace alongside the legend +
+ * minimap.
  */
 
 
@@ -53,6 +64,12 @@
  * load helper can merge stored values onto the same source of truth.
  * Public so the page boot can pull defaults without re-importing the
  * store module.
+ *
+ * The export name TWEAK_DEFAULTS + the localStorage key
+ * `mlss.topology.tweaks` are deliberately UNCHANGED across the Task H
+ * rename — renaming the storage shape would invalidate every operator's
+ * persisted settings. The user-facing label moved; the wire format did
+ * not.
  */
 export const TWEAK_DEFAULTS = {
   edgeStyle: "bezier",
@@ -74,7 +91,7 @@ export const TWEAK_DEFAULTS = {
  */
 function _section(label, doc) {
   const row = doc.createElement("div");
-  row.className = "tp-tweaks-section";
+  row.className = "tp-display-panel-section";
   row.textContent = label;
   return row;
 }
@@ -100,28 +117,28 @@ function _section(label, doc) {
  */
 function _radio({ label, value, options, onChange, doc }) {
   const row = doc.createElement("div");
-  row.className = "tp-tweaks-row";
+  row.className = "tp-display-panel-row";
 
   const lbl = doc.createElement("div");
-  lbl.className = "tp-tweaks-label";
+  lbl.className = "tp-display-panel-label";
   const labelText = doc.createElement("span");
   labelText.textContent = label;
   lbl.appendChild(labelText);
   const valText = doc.createElement("span");
-  valText.className = "tp-tweaks-val";
+  valText.className = "tp-display-panel-val";
   valText.textContent = value;
   lbl.appendChild(valText);
   row.appendChild(lbl);
 
   const seg = doc.createElement("div");
-  seg.className = "tp-tweaks-seg";
+  seg.className = "tp-display-panel-seg";
   seg.setAttribute("role", "radiogroup");
   row.appendChild(seg);
 
   const buttons = options.map((opt) => {
     const btn = doc.createElement("button");
     btn.type = "button";
-    btn.className = "tp-tweaks-seg-btn";
+    btn.className = "tp-display-panel-seg-btn";
     btn.dataset.value = opt;
     btn.dataset.active = opt === value ? "1" : "0";
     btn.setAttribute("role", "radio");
@@ -166,10 +183,10 @@ function _radio({ label, value, options, onChange, doc }) {
  */
 function _toggle({ label, value, onChange, doc }) {
   const row = doc.createElement("div");
-  row.className = "tp-tweaks-row tp-tweaks-row-h";
+  row.className = "tp-display-panel-row tp-display-panel-row-h";
 
   const lbl = doc.createElement("div");
-  lbl.className = "tp-tweaks-label";
+  lbl.className = "tp-display-panel-label";
   const labelText = doc.createElement("span");
   labelText.textContent = label;
   lbl.appendChild(labelText);
@@ -177,7 +194,7 @@ function _toggle({ label, value, onChange, doc }) {
 
   const btn = doc.createElement("button");
   btn.type = "button";
-  btn.className = "tp-tweaks-toggle-btn";
+  btn.className = "tp-display-panel-toggle-btn";
   btn.dataset.on = value ? "1" : "0";
   btn.setAttribute("role", "switch");
   btn.setAttribute("aria-checked", String(!!value));
@@ -198,13 +215,14 @@ function _toggle({ label, value, onChange, doc }) {
 
 
 /**
- * Render the floating Tweaks panel.
+ * Render the Display options panel.
  *
- * The returned root is `.tp-tweaks` — caller mounts into the .tp-graph
- * host (sibling of .tp-graph-inner, alongside legend + minimap). CSS
- * pins it to the bottom-right corner ABOVE the minimap. Re-running
- * renderTweaksPanel produces a brand-new element; the caller swaps if
- * they want a single instance.
+ * The returned root is `.tp-display-panel` — caller mounts it inside the
+ * topbar's `.tp-display-dropdown` container (the topbar exposes
+ * `setDisplayOptionsContent(node)` to do this). Re-running
+ * renderDisplayOptionsPanel produces a brand-new element; the caller
+ * mounts it once and re-uses the same instance across open/close cycles
+ * so local control state (focus, in-progress radio change) survives.
  *
  * @param {object} args
  * @param {object} [args.initial]   Overrides merged onto TWEAK_DEFAULTS.
@@ -215,51 +233,32 @@ function _toggle({ label, value, onChange, doc }) {
  * @param {Document} [args.ownerDocument=document]
  * @returns {HTMLDivElement}
  */
-export function renderTweaksPanel({ initial, onChange, ownerDocument } = {}) {
+export function renderDisplayOptionsPanel(
+  { initial, onChange, ownerDocument } = {},
+) {
   const doc = ownerDocument || document;
   const fire = typeof onChange === "function" ? onChange : () => {};
   // Local state — starts from TWEAK_DEFAULTS overlaid with initial.
   const state = { ...TWEAK_DEFAULTS, ...(initial || {}) };
 
   const root = doc.createElement("div");
-  root.className = "tp-tweaks";
-  root.dataset.collapsed = "0";
+  root.className = "tp-display-panel";
 
   // ── Header ──────────────────────────────────────────────────────
+  // No collapse button — the topbar dropdown owns the open/close
+  // state externally now (click button to toggle / outside-click / ESC).
   const head = doc.createElement("div");
-  head.className = "tp-tweaks-head";
+  head.className = "tp-display-panel-head";
   const title = doc.createElement("div");
-  title.className = "tp-tweaks-title";
-  title.textContent = "Tweaks";
+  title.className = "tp-display-panel-title";
+  title.textContent = "Display options";
   head.appendChild(title);
-  const collapse = doc.createElement("button");
-  collapse.type = "button";
-  collapse.className = "tp-tweaks-collapse";
-  collapse.setAttribute("aria-label", "Toggle tweaks panel");
-  // Glyph swaps between `×` (expanded) and `+` (collapsed) so the
-  // affordance reads as "collapse" / "expand" without copy.
-  collapse.textContent = "×";
-  head.appendChild(collapse);
   root.appendChild(head);
 
   // ── Body ────────────────────────────────────────────────────────
   const body = doc.createElement("div");
-  body.className = "tp-tweaks-body";
+  body.className = "tp-display-panel-body";
   root.appendChild(body);
-
-  collapse.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    const collapsed = root.dataset.collapsed === "1";
-    if (collapsed) {
-      root.dataset.collapsed = "0";
-      body.style.display = "";
-      collapse.textContent = "×";
-    } else {
-      root.dataset.collapsed = "1";
-      body.style.display = "none";
-      collapse.textContent = "+";
-    }
-  });
 
   // Shared handler — fires onChange with the changed key + the full
   // updated tweaks object. Mutates local state so subsequent reads

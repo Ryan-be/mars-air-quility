@@ -1,5 +1,5 @@
 /**
- * Tests for the bottom-right Tweaks floating panel (Task G).
+ * Tests for the Display options panel (Task G + Task H rename).
  *
  * The panel lets the operator change canvas appearance settings —
  * edge style, live feel, card style, density, background, legend +
@@ -7,15 +7,23 @@
  * boot (page.mjs::_applyTweaks); the panel itself is pure DOM that
  * fires `onChange(key, value, allTweaks)` on every control click.
  *
- * These tests assert the DOM shape, the initial-state overrides, the
- * click → onChange + visual-state flow, and the collapse mechanics.
+ * Task H moved the panel from a floating bottom-right widget into the
+ * contents of a topbar dropdown. The open/close UI lives in the
+ * topbar now (see test_topology_topbar.mjs) — this file only verifies
+ * the panel's own DOM shape, initial-state overrides, and onChange
+ * flow. The collapse-button tests from Task G's revision were removed
+ * because the panel no longer carries an internal collapse — the
+ * topbar's dropdown is the new gate.
+ *
+ * The CSS class root is `.tp-display-panel` (renamed from `.tp-tweaks`
+ * in Task H); selectors below all use the new prefix.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 
 import {
-  TWEAK_DEFAULTS, renderTweaksPanel,
+  TWEAK_DEFAULTS, renderDisplayOptionsPanel,
 } from "../../static/js/topology/components/tweaks-panel.mjs";
 
 
@@ -25,29 +33,33 @@ function _newDoc() {
 }
 
 
-test("renderTweaksPanel: returns a root .tp-tweaks with header + body", () => {
+test("renderDisplayOptionsPanel: returns a .tp-display-panel with header + body", () => {
   const doc = _newDoc();
-  const el = renderTweaksPanel({ onChange: () => {}, ownerDocument: doc });
+  const el = renderDisplayOptionsPanel({
+    onChange: () => {}, ownerDocument: doc,
+  });
   assert.ok(el, "returns something");
   assert.equal(el.nodeType, 1, "result is an element");
-  assert.ok(el.classList.contains("tp-tweaks"),
-    "root carries the .tp-tweaks class");
-  assert.ok(el.querySelector(".tp-tweaks-head"),
-    "root contains a .tp-tweaks-head");
-  assert.ok(el.querySelector(".tp-tweaks-body"),
-    "root contains a .tp-tweaks-body");
-  // Title cap reads "Tweaks".
-  const title = el.querySelector(".tp-tweaks-title");
+  assert.ok(el.classList.contains("tp-display-panel"),
+    "root carries the .tp-display-panel class");
+  assert.ok(el.querySelector(".tp-display-panel-head"),
+    "root contains a .tp-display-panel-head");
+  assert.ok(el.querySelector(".tp-display-panel-body"),
+    "root contains a .tp-display-panel-body");
+  // Title cap reads "Display options" (Task H rename).
+  const title = el.querySelector(".tp-display-panel-title");
   assert.ok(title, "title cap present");
-  assert.equal(title.textContent.trim(), "Tweaks",
-    "title reads 'Tweaks'");
+  assert.equal(title.textContent.trim(), "Display options",
+    "title reads 'Display options'");
 });
 
 
-test("renderTweaksPanel: renders three sections (Topology, Nodes, Canvas)", () => {
+test("renderDisplayOptionsPanel: renders three sections (Topology, Nodes, Canvas)", () => {
   const doc = _newDoc();
-  const el = renderTweaksPanel({ onChange: () => {}, ownerDocument: doc });
-  const sections = el.querySelectorAll(".tp-tweaks-section");
+  const el = renderDisplayOptionsPanel({
+    onChange: () => {}, ownerDocument: doc,
+  });
+  const sections = el.querySelectorAll(".tp-display-panel-section");
   assert.equal(sections.length, 3,
     `expected 3 sections, got ${sections.length}`);
   // Order matters — operators expect the topology knobs first.
@@ -60,28 +72,30 @@ test("renderTweaksPanel: renders three sections (Topology, Nodes, Canvas)", () =
 });
 
 
-test("renderTweaksPanel: renders the right number of control rows (7 settings)", () => {
-  // TWEAK_DEFAULTS has 7 keys; each renders as a .tp-tweaks-row inside
-  // the body. (Sections are .tp-tweaks-section, NOT rows.)
+test("renderDisplayOptionsPanel: renders the right number of control rows (7 settings)", () => {
+  // TWEAK_DEFAULTS has 7 keys; each renders as a .tp-display-panel-row
+  // inside the body. (Sections are .tp-display-panel-section, NOT rows.)
   const doc = _newDoc();
-  const el = renderTweaksPanel({ onChange: () => {}, ownerDocument: doc });
-  const rows = el.querySelectorAll(".tp-tweaks-row");
+  const el = renderDisplayOptionsPanel({
+    onChange: () => {}, ownerDocument: doc,
+  });
+  const rows = el.querySelectorAll(".tp-display-panel-row");
   assert.equal(rows.length, 7,
     `expected 7 control rows, got ${rows.length}`);
 });
 
 
-test("renderTweaksPanel: initial values reflect `initial` overrides on TWEAK_DEFAULTS", () => {
+test("renderDisplayOptionsPanel: initial values reflect `initial` overrides on TWEAK_DEFAULTS", () => {
   // Default edgeStyle is "bezier". Override it; the segmented control
   // should mark "straight" as active instead.
   const doc = _newDoc();
-  const el = renderTweaksPanel({
+  const el = renderDisplayOptionsPanel({
     initial: { edgeStyle: "straight", showLegend: false },
     onChange: () => {},
     ownerDocument: doc,
   });
   const activeEdgeBtns = el.querySelectorAll(
-    ".tp-tweaks-seg-btn[data-active='1']",
+    ".tp-display-panel-seg-btn[data-active='1']",
   );
   // Find the one for edgeStyle (data-value="straight").
   const straightBtn = Array.from(activeEdgeBtns).find(
@@ -91,29 +105,29 @@ test("renderTweaksPanel: initial values reflect `initial` overrides on TWEAK_DEF
     "edgeStyle override reflected: 'straight' button has data-active='1'");
   // Default edgeStyle "bezier" should NOT be active.
   const bezierBtn = Array.from(el.querySelectorAll(
-    ".tp-tweaks-seg-btn[data-value='bezier']",
+    ".tp-display-panel-seg-btn[data-value='bezier']",
   ))[0];
   assert.equal(bezierBtn.dataset.active, "0",
     "default edgeStyle 'bezier' is not active when overridden");
   // showLegend toggle off — the Legend toggle's data-on should be "0".
   // We find the Legend toggle by walking the Canvas section's rows.
-  const toggles = el.querySelectorAll(".tp-tweaks-toggle-btn");
+  const toggles = el.querySelectorAll(".tp-display-panel-toggle-btn");
   // Two toggles: Legend then Minimap. Legend's data-on should be "0".
   assert.equal(toggles[0].dataset.on, "0",
     "showLegend override reflected: Legend toggle data-on='0'");
 });
 
 
-test("renderTweaksPanel: clicking a segmented option fires onChange + flips data-active", () => {
+test("renderDisplayOptionsPanel: clicking a segmented option fires onChange + flips data-active", () => {
   const doc = _newDoc();
   const calls = [];
-  const el = renderTweaksPanel({
+  const el = renderDisplayOptionsPanel({
     onChange: (key, value, all) => calls.push({ key, value, all }),
     ownerDocument: doc,
   });
   // Click the "straight" button under Edge style.
   const straightBtn = el.querySelector(
-    ".tp-tweaks-seg-btn[data-value='straight']",
+    ".tp-display-panel-seg-btn[data-value='straight']",
   );
   assert.ok(straightBtn, "edge-style 'straight' button present");
   straightBtn.click();
@@ -130,23 +144,23 @@ test("renderTweaksPanel: clicking a segmented option fires onChange + flips data
   assert.equal(straightBtn.dataset.active, "1",
     "clicked button gains data-active='1'");
   const bezierBtn = el.querySelector(
-    ".tp-tweaks-seg-btn[data-value='bezier']",
+    ".tp-display-panel-seg-btn[data-value='bezier']",
   );
   assert.equal(bezierBtn.dataset.active, "0",
     "previously-active button loses data-active='1'");
 });
 
 
-test("renderTweaksPanel: clicking a toggle fires onChange + flips data-on", () => {
+test("renderDisplayOptionsPanel: clicking a toggle fires onChange + flips data-on", () => {
   const doc = _newDoc();
   const calls = [];
-  const el = renderTweaksPanel({
+  const el = renderDisplayOptionsPanel({
     onChange: (key, value, all) => calls.push({ key, value, all }),
     ownerDocument: doc,
   });
   // Default showLegend is true → the Legend toggle starts data-on="1".
   // First toggle is Legend, second is Minimap (Canvas section order).
-  const toggles = el.querySelectorAll(".tp-tweaks-toggle-btn");
+  const toggles = el.querySelectorAll(".tp-display-panel-toggle-btn");
   assert.equal(toggles.length, 2, "two toggles rendered (Legend, Minimap)");
   const legendToggle = toggles[0];
   assert.equal(legendToggle.dataset.on, "1",
@@ -167,46 +181,12 @@ test("renderTweaksPanel: clicking a toggle fires onChange + flips data-on", () =
 });
 
 
-test("renderTweaksPanel: clicking the × header collapses the body", () => {
-  const doc = _newDoc();
-  const el = renderTweaksPanel({ onChange: () => {}, ownerDocument: doc });
-  // Start expanded: data-collapsed="0", body visible.
-  assert.equal(el.dataset.collapsed, "0",
-    "root starts with data-collapsed='0'");
-  const body = el.querySelector(".tp-tweaks-body");
-  assert.notEqual(body.style.display, "none",
-    "body is visible at first paint");
-  // Click the collapse button.
-  const closeBtn = el.querySelector(".tp-tweaks-collapse");
-  assert.ok(closeBtn, "collapse button present");
-  closeBtn.click();
-  assert.equal(el.dataset.collapsed, "1",
-    "root gains data-collapsed='1' after click");
-  assert.equal(body.style.display, "none",
-    "body is hidden after collapse click");
-});
-
-
-test("renderTweaksPanel: clicking the collapse btn again re-expands the body", () => {
-  const doc = _newDoc();
-  const el = renderTweaksPanel({ onChange: () => {}, ownerDocument: doc });
-  const closeBtn = el.querySelector(".tp-tweaks-collapse");
-  const body = el.querySelector(".tp-tweaks-body");
-  // Collapse → expand.
-  closeBtn.click();
-  assert.equal(el.dataset.collapsed, "1", "collapsed after first click");
-  closeBtn.click();
-  assert.equal(el.dataset.collapsed, "0",
-    "second click re-expands (data-collapsed='0')");
-  assert.notEqual(body.style.display, "none",
-    "body is visible again after re-expand");
-});
-
-
-test("renderTweaksPanel: TWEAK_DEFAULTS exposes the canonical default values", () => {
+test("renderDisplayOptionsPanel: TWEAK_DEFAULTS exposes the canonical default values", () => {
   // The defaults shape is the contract between this module and the
   // store + boot wiring. Lock it down so a casual rename doesn't
-  // silently break loadTweaks() / _applyTweaks().
+  // silently break loadTweaks() / _applyTweaks(). The TWEAK_DEFAULTS
+  // export name + the field keys deliberately survive Task H's
+  // user-facing rename to preserve back-compat with persisted settings.
   assert.equal(TWEAK_DEFAULTS.edgeStyle, "bezier");
   assert.equal(TWEAK_DEFAULTS.liveFeel, "medium");
   assert.equal(TWEAK_DEFAULTS.nodeStyle, "outline");
@@ -217,14 +197,14 @@ test("renderTweaksPanel: TWEAK_DEFAULTS exposes the canonical default values", (
 });
 
 
-test("renderTweaksPanel: onChange callback can be omitted without throwing", () => {
+test("renderDisplayOptionsPanel: onChange callback can be omitted without throwing", () => {
   // Defensive — a caller forgetting to wire onChange shouldn't blow
   // up the first interaction. The control state should still flip
   // locally; only the persistence + apply path goes dark.
   const doc = _newDoc();
-  const el = renderTweaksPanel({ ownerDocument: doc });
+  const el = renderDisplayOptionsPanel({ ownerDocument: doc });
   const orthoBtn = el.querySelector(
-    ".tp-tweaks-seg-btn[data-value='ortho']",
+    ".tp-display-panel-seg-btn[data-value='ortho']",
   );
   // Must not throw.
   orthoBtn.click();

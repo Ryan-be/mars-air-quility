@@ -1423,38 +1423,65 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   Floating Tweaks panel (Task G)
+   Display options dropdown (Task G + Task H)
    ───────────────────────────────────────────────────────────────────────
-   Anchored to the bottom-right of the .tp-graph host, OFFSET 16px above
-   the minimap (=120px tall, sits at bottom:16px). Bottom offset
-   16 + 120 + 16 = 152px so the two panels don't overlap when both are
-   visible. When the minimap is hidden (showMinimap=false) the tweaks
-   panel STAYS pinned at bottom:152 — auto-reflowing on minimap
-   visibility would mean the operator's eye has to chase the panel
-   around the corner. Predictable position wins over space efficiency.
+   The panel was originally a floating bottom-right widget (Task G). Task
+   H moved it into a topbar dropdown anchored to the ⚙ Display options
+   button between Re-arrange and Recenter — operator feedback was that
+   the floating placement "felt randomly plonked there." The cell
+   wrapper `.tp-display-options-cell` carries `position: relative` so
+   the absolutely-positioned `.tp-display-dropdown` anchors to the
+   button rather than the whole topbar.
 
    Visual language mirrors the legend + minimap (translucent dark
    surface, subtle accent border, rounded corners, backdrop blur) so
-   all three corner widgets read as a coherent set. The segmented
-   controls + pill toggles follow the prototype's `__TWEAKS_STYLE` but
-   swap the warm cream backgrounds for MLSS dark-mode tokens.
+   all three on-canvas chrome widgets read as a coherent set. The
+   segmented controls + pill toggles follow the prototype's
+   `__TWEAKS_STYLE` but swap the warm cream backgrounds for MLSS
+   dark-mode tokens.
    ═════════════════════════════════════════════════════════════════════ */
 
-.tp-tweaks {
+/* Cell that owns the ⚙ button + dropdown — position: relative anchors
+   the absolutely-positioned dropdown to the button rather than the
+   topbar root. */
+.tp-display-options-cell {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+}
+
+/* Button label/icon spacing — the cog icon sits flush against the
+   "Display options" verb. */
+.tp-display-options-icon {
+    margin-right: 6px;
+}
+
+/* Dropdown container — anchored below the button, left-aligned. The
+   hidden attribute drives initial / closed state; once visible, the
+   inner `.tp-display-panel` rule paints the surface. */
+.tp-display-dropdown {
     position: absolute;
-    right: 16px;
-    bottom: 152px;          /* 16 + minimap-h:120 + 16 — see header */
+    top: 100%;
+    left: 0;
+    margin-top: 6px;
+    z-index: 50;
+}
+
+.tp-display-dropdown[hidden] {
+    display: none;
+}
+
+.tp-display-panel {
     width: 280px;
-    max-height: calc(100vh - 32px);
-    z-index: 5;
+    max-height: calc(100vh - 80px);
     display: flex;
     flex-direction: column;
-    background: rgba(8, 12, 17, 0.78);
+    background: rgba(8, 12, 17, 0.92);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
     border: 1px solid var(--color-border-interactive-muted, #2b659b);
     border-radius: 14px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     color: var(--color-text-primary, #ffffff);
     font-family: 'Roboto', system-ui, sans-serif;
     font-size: 11.5px;
@@ -1463,40 +1490,21 @@
     overflow: hidden;
 }
 
-.tp-tweaks-head {
+.tp-display-panel-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 8px 10px 14px;
+    padding: 10px 14px;
 }
 
-.tp-tweaks-title {
+.tp-display-panel-title {
     font-size: 12px;
     font-weight: 600;
     letter-spacing: .04em;
     color: var(--color-text-primary, #ffffff);
 }
 
-.tp-tweaks-collapse {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    color: var(--color-text-secondary, #b0bec5);
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 14px;
-    line-height: 1;
-    padding: 0;
-}
-
-.tp-tweaks-collapse:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--color-text-primary, #ffffff);
-}
-
-.tp-tweaks-body {
+.tp-display-panel-body {
     padding: 2px 14px 14px;
     display: flex;
     flex-direction: column;
@@ -1506,13 +1514,7 @@
     min-height: 0;
 }
 
-/* Collapsed state — body hidden, title-bar stays so the operator can
-   click `+` to re-expand. */
-.tp-tweaks[data-collapsed="1"] .tp-tweaks-body {
-    display: none;
-}
-
-.tp-tweaks-section {
+.tp-display-panel-section {
     font-size: 10px;
     font-weight: 600;
     letter-spacing: .12em;
@@ -1521,11 +1523,11 @@
     padding: 10px 0 0;
 }
 
-.tp-tweaks-section:first-child {
+.tp-display-panel-section:first-child {
     padding-top: 0;
 }
 
-.tp-tweaks-row {
+.tp-display-panel-row {
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -1533,14 +1535,14 @@
 
 /* Horizontal variant — used by toggle rows where the label + pill sit
    side-by-side rather than stacked. */
-.tp-tweaks-row-h {
+.tp-display-panel-row-h {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
 }
 
-.tp-tweaks-label {
+.tp-display-panel-label {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
@@ -1548,7 +1550,7 @@
     font-weight: 500;
 }
 
-.tp-tweaks-val {
+.tp-display-panel-val {
     color: var(--color-text-tertiary, #6b7d8d);
     font-variant-numeric: tabular-nums;
 }
@@ -1556,7 +1558,7 @@
 /* Segmented control — flex strip of buttons. Active state lights up
    the matching button via data-active="1"; the others stay flush
    with the strip background. */
-.tp-tweaks-seg {
+.tp-display-panel-seg {
     display: flex;
     padding: 2px;
     border-radius: 8px;
@@ -1564,7 +1566,7 @@
     gap: 2px;
 }
 
-.tp-tweaks-seg-btn {
+.tp-display-panel-seg-btn {
     appearance: none;
     flex: 1;
     padding: 4px 6px;
@@ -1580,12 +1582,12 @@
     transition: background .12s, color .12s;
 }
 
-.tp-tweaks-seg-btn:hover {
+.tp-display-panel-seg-btn:hover {
     background: rgba(255, 255, 255, 0.06);
     color: var(--color-text-primary, #ffffff);
 }
 
-.tp-tweaks-seg-btn[data-active="1"] {
+.tp-display-panel-seg-btn[data-active="1"] {
     background: var(--color-background-surface-default, #1b2d3e);
     color: var(--color-text-primary, #ffffff);
     box-shadow: 0 1px 2px rgba(0, 0, 0, .24);
@@ -1594,7 +1596,7 @@
 /* Pill toggle — 32×18 button with a sliding knob. Green accent on
    data-on="1" matches the status-normal token used elsewhere for "on"
    affordances. */
-.tp-tweaks-toggle-btn {
+.tp-display-panel-toggle-btn {
     appearance: none;
     position: relative;
     width: 32px;
@@ -1608,11 +1610,11 @@
     flex: 0 0 auto;
 }
 
-.tp-tweaks-toggle-btn[data-on="1"] {
+.tp-display-panel-toggle-btn[data-on="1"] {
     background: var(--color-status-normal, #56f000);
 }
 
-.tp-tweaks-toggle-btn i {
+.tp-display-panel-toggle-btn i {
     position: absolute;
     top: 2px;
     left: 2px;
@@ -1624,7 +1626,7 @@
     transition: transform .15s;
 }
 
-.tp-tweaks-toggle-btn[data-on="1"] i {
+.tp-display-panel-toggle-btn[data-on="1"] i {
     transform: translateX(14px);
 }
 

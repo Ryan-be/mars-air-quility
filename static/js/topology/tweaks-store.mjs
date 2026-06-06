@@ -1,11 +1,13 @@
 /**
- * localStorage persistence helper for the Tweaks panel (Task G).
+ * localStorage persistence helper for the Display options panel
+ * (Task G, renamed from "Tweaks" in Task H).
  *
- * The panel itself stays pure (`tweaks-panel.mjs::renderTweaksPanel`)
- * and fires `onChange(key, value, allTweaks)` on every control
- * interaction. The page boot wraps that callback with `saveTweaks(all)`
- * so the operator's last choices survive a reload — `loadTweaks()`
- * runs once at cold-start to retrieve them.
+ * The panel itself stays pure
+ * (`tweaks-panel.mjs::renderDisplayOptionsPanel`) and fires
+ * `onChange(key, value, allTweaks)` on every control interaction. The
+ * page boot wraps that callback with `saveTweaks(all)` so the
+ * operator's last choices survive a reload — `loadTweaks()` runs once
+ * at cold-start to retrieve them.
  *
  * Defensive defaults: localStorage can be undefined (jsdom test env),
  * the stored JSON can be corrupt, the setItem call can throw on quota.
@@ -20,7 +22,9 @@
  *
  * Stored values are deep-merged with TWEAK_DEFAULTS on load so a new
  * setting added to the defaults dict in a later release is filled in
- * with its default for any operator whose last save predated it.
+ * with its default for any operator whose last save predated it. The
+ * storage key + export names KEEP the "tweaks" word for back-compat —
+ * Task H only renamed the user-facing label, not the persistence shape.
  */
 
 import { TWEAK_DEFAULTS } from "./components/tweaks-panel.mjs";

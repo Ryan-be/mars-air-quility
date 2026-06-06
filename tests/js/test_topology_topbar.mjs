@@ -367,3 +367,100 @@ test("renderTopbar: updateZoomLevel(k) repaints just the readout span", () => {
     level,
   );
 });
+
+
+// ── Display options dropdown (Task H) ──────────────────────────────────
+
+
+test("renderTopbar: renders a Display options button between Re-arrange and Recenter", () => {
+  // Task H — the floating Tweaks panel moved into a topbar dropdown
+  // anchored to a ⚙ Display options button. The button must sit
+  // between Re-arrange and Recenter so the tab order reads naturally
+  // (rearrange → display options → recenter → zoom → add).
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    doc: dom.window.document,
+  });
+  const display = el.querySelector("button[data-action='display-options']");
+  assert.ok(display, "display-options button rendered");
+  assert.match(display.textContent, /Display options/,
+    "button label reads 'Display options'");
+  // aria-haspopup + aria-expanded match the dropdown semantics.
+  assert.equal(display.getAttribute("aria-haspopup"), "true",
+    "button carries aria-haspopup='true'");
+  assert.equal(display.getAttribute("aria-expanded"), "false",
+    "button starts with aria-expanded='false'");
+  // Order check — the rearrange button must precede display-options,
+  // which must precede recenter. compareDocumentPosition returns a
+  // bitmask; DOCUMENT_POSITION_FOLLOWING (4) means "the argument is
+  // after `this`".
+  const rearrange = el.querySelector("button[data-action='rearrange']");
+  const recenter = el.querySelector("button[data-action='recenter']");
+  assert.ok(rearrange && recenter);
+  const FOLLOWING = dom.window.Node.DOCUMENT_POSITION_FOLLOWING;
+  assert.ok(
+    rearrange.compareDocumentPosition(display) & FOLLOWING,
+    "display-options sits after Re-arrange",
+  );
+  assert.ok(
+    display.compareDocumentPosition(recenter) & FOLLOWING,
+    "display-options sits before Recenter",
+  );
+});
+
+
+test("renderTopbar: clicking the Display options button toggles aria-expanded", () => {
+  // Click → opens (aria-expanded="true"). Click again → closes.
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    doc: dom.window.document,
+  });
+  // Mount the topbar into the document so the document-level
+  // pointerdown listener (added on open) has somewhere to attach.
+  dom.window.document.body.appendChild(el);
+  const display = el.querySelector("button[data-action='display-options']");
+  const dropdown = el.querySelector(".tp-display-dropdown");
+  assert.ok(dropdown, "dropdown container rendered");
+  assert.equal(display.getAttribute("aria-expanded"), "false",
+    "starts closed");
+  assert.equal(dropdown.hidden, true,
+    "dropdown starts hidden");
+  display.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  assert.equal(display.getAttribute("aria-expanded"), "true",
+    "first click → aria-expanded='true'");
+  assert.equal(dropdown.hidden, false,
+    "first click → dropdown visible");
+  display.dispatchEvent(new dom.window.Event("click", { bubbles: true }));
+  assert.equal(display.getAttribute("aria-expanded"), "false",
+    "second click → aria-expanded='false'");
+  assert.equal(dropdown.hidden, true,
+    "second click → dropdown hidden again");
+});
+
+
+test("renderTopbar: setDisplayOptionsContent(node) places the node inside the dropdown", () => {
+  // The page boot uses this to mount its renderDisplayOptionsPanel()
+  // output inside the dropdown container the topbar owns. The helper
+  // replaces existing contents so re-calling it doesn't double-mount.
+  const dom = _newDom();
+  const el = renderTopbar({
+    stats: _stats(),
+    isAdmin: false,
+    doc: dom.window.document,
+  });
+  assert.equal(typeof el.setDisplayOptionsContent, "function",
+    "root carries a setDisplayOptionsContent(node) method");
+  const panel = dom.window.document.createElement("div");
+  panel.className = "tp-display-panel";
+  panel.textContent = "panel contents";
+  el.setDisplayOptionsContent(panel);
+  const dropdown = el.querySelector(".tp-display-dropdown");
+  assert.equal(dropdown.children.length, 1,
+    "dropdown contains exactly one child after setDisplayOptionsContent");
+  assert.equal(dropdown.firstElementChild, panel,
+    "dropdown's only child is the panel we passed in");
+});
