@@ -317,12 +317,13 @@ test("setupPan: <2px movement is treated as a click (no onChange)", async () => 
 // ─── Task 5.5 — setupZoom ──────────────────────────────────────────────
 
 
-test("setupZoom: a single wheel notch changes k by exactly 5%", async () => {
-  // Operator-feedback fix: the previous exp(-deltaY * 0.001) step
-  // could change k by 2-3x per single wheel notch on Windows because
-  // deltaY scales with the OS's "lines per scroll" setting. The new
-  // constant ratio means one notch is always exactly ±5% regardless
-  // of how aggressive the input device is.
+test("setupZoom: a wheel notch with deltaY=100 produces a 2% step", async () => {
+  // Operator-feedback iteration #3: the previous constant 5% per
+  // event still felt jumpy because scroll wheels emit a quick
+  // succession of events that compounded. Step is now proportional
+  // to |deltaY| with a [0.2%, 4%] clamp range — a typical mouse-wheel
+  // notch (deltaY=100) lands at 2%. See WHEEL_STEP_* constants in
+  // graph.mjs.
   const dom = new JSDOM(
     "<!doctype html><html><body>" +
     `<div id="wrap" style="width: 800px; height: 600px;">` +
@@ -339,33 +340,34 @@ test("setupZoom: a single wheel notch changes k by exactly 5%", async () => {
     getViewport: () => viewport,
     onChange: (vp) => { viewport = vp; },
   });
-  // One zoom-OUT notch (positive deltaY, any magnitude — the new
-  // step ignores magnitude entirely): k = 1.0 * 0.95 = 0.95.
+  // One zoom-OUT notch with deltaY=100: step = 100 * 0.0002 = 0.02
+  // → factor 0.98 → k = 1.0 * 0.98 = 0.98.
   wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
     bubbles: true, cancelable: true,
     deltaY: 100, clientX: 0, clientY: 0,
   }));
   assert.ok(
-    Math.abs(viewport.k - 0.95) < 1e-9,
-    `single zoom-out notch should produce k=0.95, got ${viewport.k}`,
+    Math.abs(viewport.k - 0.98) < 1e-9,
+    `single zoom-out notch should produce k=0.98, got ${viewport.k}`,
   );
-  // Reset, then one zoom-IN notch: k = 1.0 * 1.05 = 1.05.
+  // Reset, then one zoom-IN notch: k = 1.0 * 1.02 = 1.02.
   viewport = { x: 0, y: 0, k: 1 };
   wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
     bubbles: true, cancelable: true,
     deltaY: -100, clientX: 0, clientY: 0,
   }));
   assert.ok(
-    Math.abs(viewport.k - 1.05) < 1e-9,
-    `single zoom-in notch should produce k=1.05, got ${viewport.k}`,
+    Math.abs(viewport.k - 1.02) < 1e-9,
+    `single zoom-in notch should produce k=1.02, got ${viewport.k}`,
   );
 });
 
 
-test("setupZoom: magnitude of deltaY doesn't change the step size", async () => {
-  // A deltaY of 1000 should produce the SAME 0.95× factor as a
-  // deltaY of 100 — the old exp() implementation made deltaY=1000
-  // produce a way bigger step.
+test("setupZoom: step scales with |deltaY| within the [0.2%, 4%] clamp", async () => {
+  // Small deltaY (trackpad scroll) hits the floor (0.2%); large
+  // deltaY (fast wheel spin) hits the ceiling (4%); mid-range
+  // values scale linearly. Three single events drive the
+  // assertions — independent fresh viewports each time.
   const dom = new JSDOM(
     "<!doctype html><html><body>" +
     `<div id="wrap" style="width: 800px; height: 600px;">` +
@@ -381,20 +383,43 @@ test("setupZoom: magnitude of deltaY doesn't change the step size", async () => 
     wrapEl, getViewport: () => viewport,
     onChange: (vp) => { viewport = vp; },
   });
+  // Floor case: deltaY=1 would be a 0.0002 step but the floor lifts
+  // it to 0.002 → factor 0.998 → k = 0.998.
+  wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
+    bubbles: true, cancelable: true,
+    deltaY: 1, clientX: 0, clientY: 0,
+  }));
+  assert.ok(
+    Math.abs(viewport.k - 0.998) < 1e-9,
+    `floor: deltaY=1 should produce k=0.998, got ${viewport.k}`,
+  );
+  // Mid case: deltaY=100 → step 0.02 → k = 1 * 0.98 = 0.98.
+  viewport = { x: 0, y: 0, k: 1 };
+  wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
+    bubbles: true, cancelable: true,
+    deltaY: 100, clientX: 0, clientY: 0,
+  }));
+  assert.ok(
+    Math.abs(viewport.k - 0.98) < 1e-9,
+    `mid: deltaY=100 should produce k=0.98, got ${viewport.k}`,
+  );
+  // Ceiling case: deltaY=5000 would be step 1.0 but the ceiling
+  // clamps to 0.04 → factor 0.96 → k = 0.96.
+  viewport = { x: 0, y: 0, k: 1 };
   wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
     bubbles: true, cancelable: true,
     deltaY: 5000, clientX: 0, clientY: 0,
   }));
   assert.ok(
-    Math.abs(viewport.k - 0.95) < 1e-9,
-    `deltaY magnitude must not affect step (got k=${viewport.k})`,
+    Math.abs(viewport.k - 0.96) < 1e-9,
+    `ceiling: deltaY=5000 should clamp to k=0.96, got ${viewport.k}`,
   );
 });
 
 
 test("setupZoom: many wheel-down events clamp k at 0.3", async () => {
-  // 24 notches at 0.95× each = ~0.292 which would clamp to 0.3; the
-  // test fires 30 to make sure we're well past the clamp threshold.
+  // 60 notches at 0.98× each = ~0.297 which would clamp to 0.3; the
+  // test fires 100 to make sure we're well past the clamp threshold.
   const dom = new JSDOM(
     "<!doctype html><html><body>" +
     `<div id="wrap" style="width: 800px; height: 600px;">` +
@@ -411,7 +436,7 @@ test("setupZoom: many wheel-down events clamp k at 0.3", async () => {
     getViewport: () => viewport,
     onChange: (vp) => { viewport = vp; },
   });
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 100; i++) {
     wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
       bubbles: true, cancelable: true,
       deltaY: 100, clientX: 400, clientY: 300,
@@ -425,8 +450,8 @@ test("setupZoom: many wheel-down events clamp k at 0.3", async () => {
 
 
 test("setupZoom: many wheel-up events clamp k at 2.5", async () => {
-  // 19 notches at 1.05× each = ~2.527 which would clamp to 2.5; the
-  // test fires 25 to make sure we're well past the clamp threshold.
+  // 47 notches at 1.02× each ≈ 2.527 which would clamp to 2.5; the
+  // test fires 100 to make sure we're well past the clamp threshold.
   const dom = new JSDOM(
     "<!doctype html><html><body>" +
     `<div id="wrap" style="width: 800px; height: 600px;">` +
@@ -443,7 +468,7 @@ test("setupZoom: many wheel-up events clamp k at 2.5", async () => {
     getViewport: () => viewport,
     onChange: (vp) => { viewport = vp; },
   });
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 100; i++) {
     wrapEl.dispatchEvent(new dom.window.WheelEvent("wheel", {
       bubbles: true, cancelable: true,
       deltaY: -100, clientX: 400, clientY: 300,

@@ -504,15 +504,31 @@ export function setupPan({ wrapEl, getViewport, onChange }) {
 }
 
 
-// Constant-step wheel zoom: one notch = ±5% multiplicative change.
-// The previous Math.exp(-deltaY * 0.001) implementation gave the
-// browser's deltaY value (often 100+ pixels per notch on modern OSes)
-// far too much influence — a single wheel notch could blow up the
-// scale 2-3x, which operators called out as unusable. The new
-// constant ratio is independent of deltaY magnitude so the same notch
-// produces the same step on Windows, macOS, and Linux trackpads.
-const WHEEL_ZOOM_FACTOR_OUT = 0.95;
-const WHEEL_ZOOM_FACTOR_IN  = 1.05;
+// Wheel-zoom step is proportional to |deltaY| with a floor + ceiling.
+// History:
+//   1. First attempt was `Math.exp(-deltaY * 0.001)` — too sensitive,
+//      a single wheel notch (deltaY ~120 on Windows) could blow up
+//      the scale 2-3x.
+//   2. Replaced with a flat ±5% per event. Solved the runaway zoom
+//      but operators reported the wheel still felt "jumpy" — a 5%
+//      step accumulates fast across the rapid succession of events
+//      that a typical scroll wheel emits.
+//   3. Current: linear in |deltaY| with both ends clamped. Trackpads
+//      (small deltaY) get a fine, smooth step; mouse wheels (large
+//      deltaY) get a more comfortable 2-2.5% step than the old 5%;
+//      pathological deltaY values can't blow up the scale because
+//      the step is capped.
+//
+//   step = clamp(|deltaY| * STEP_PER_DELTAY, STEP_MIN, STEP_MAX)
+//
+// Tuning knobs:
+//   STEP_PER_DELTAY = 0.0002  ⇒  deltaY=100 (typical notch) → 2% step
+//   STEP_MIN        = 0.002   ⇒  trackpads w/ deltaY~10 → 0.2% step
+//   STEP_MAX        = 0.04    ⇒  hard ceiling so a runaway deltaY
+//                                 can't ruin the zoom in one event
+const WHEEL_STEP_PER_DELTAY = 0.0002;
+const WHEEL_STEP_MIN = 0.002;
+const WHEEL_STEP_MAX = 0.04;
 // Clamp range exported so the topbar +/− buttons (page.mjs) reuse the
 // same min/max as the wheel path — single source of truth keeps the
 // two zoom entry points in lockstep.
@@ -557,10 +573,11 @@ export function zoomAround(vp, factor, cx, cy) {
  * position so the point under the mouse stays put (the "natural" map
  * zoom UX). Clamped to ``[ZOOM_MIN, ZOOM_MAX]`` per the design spec.
  *
- * The step is constant (5% per notch) rather than exponential in
- * ``deltaY`` so a single wheel notch produces the same change on
- * every input device — operators complained the old exp-based step
- * jumped 2-3x per notch on Windows scroll wheels.
+ * The step size is proportional to |deltaY|, clamped to a small floor
+ * and ceiling — see the WHEEL_STEP_* constants above for the tuning.
+ * Trackpads (small deltaY per event) get fine granular control; mouse
+ * wheels get a comfortable 2-2.5% step; runaway deltaY can't blow up
+ * the zoom in a single event.
  */
 export function setupZoom({ wrapEl, getViewport, onChange }) {
   wrapEl.addEventListener("wheel", (ev) => {
@@ -569,12 +586,10 @@ export function setupZoom({ wrapEl, getViewport, onChange }) {
     const rect = wrapEl.getBoundingClientRect();
     const cx = ev.clientX - rect.left;
     const cy = ev.clientY - rect.top;
-    // Constant 5% step per wheel notch — sign of deltaY picks
-    // direction. Multiple very-fine-grained notches (trackpad scroll)
-    // still compound smoothly because each event is one multiplier.
-    const factor = ev.deltaY > 0
-      ? WHEEL_ZOOM_FACTOR_OUT
-      : WHEEL_ZOOM_FACTOR_IN;
+    // Proportional, clamped step. Sign of deltaY picks direction.
+    const rawStep = Math.abs(ev.deltaY) * WHEEL_STEP_PER_DELTAY;
+    const step = Math.max(WHEEL_STEP_MIN, Math.min(WHEEL_STEP_MAX, rawStep));
+    const factor = ev.deltaY > 0 ? (1 - step) : (1 + step);
     onChange(zoomAround(vp, factor, cx, cy));
   }, { passive: false });
 }
