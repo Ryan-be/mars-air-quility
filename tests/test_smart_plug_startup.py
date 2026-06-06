@@ -113,7 +113,7 @@ class TestStartSmartPlugEvaluator:
         """When the migration hasn't seeded a fan (no env var on first
         boot), don't clobber any pre-existing fan_smart_plug value the
         rest of app.py might have set."""
-        db_path, state_module = startup_env
+        _db_path, state_module = startup_env
         sentinel = MagicMock(name="pre-existing fan handle")
         state_module.fan_smart_plug = sentinel
         # No rows seeded → smart_plugs stays empty → fan_smart_plug
@@ -129,7 +129,7 @@ class TestStartSmartPlugEvaluator:
     def test_starts_evaluator_thread_and_stashes_handle(
         self, startup_env, monkeypatch,
     ):
-        db_path, state_module = startup_env
+        _db_path, state_module = startup_env
         sentinel_thread = MagicMock(name="evaluator-thread")
         from mlss_monitor.app import _start_smart_plug_evaluator
         from mlss_monitor.effectors import evaluator

@@ -49,6 +49,12 @@ planning + CI surface.
 Re-runs are safe: the script looks up each resource by name first and
 only creates what's missing.
 """
+# Issue body templates below embed long Gitea-relative markdown URLs
+# (../src/branch/main/docs/<file>.md#<anchor>) that don't word-wrap
+# without breaking the markdown link syntax. Suppress line-too-long for
+# the whole file rather than per-line because the templates are seed
+# content, not source code subject to normal wrapping rules.
+# pylint: disable=line-too-long
 from __future__ import annotations
 
 import json
