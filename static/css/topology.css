@@ -1421,3 +1421,292 @@
 .tp-delete-effector-btn:hover {
     background: rgba(255, 59, 59, 0.1);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Floating Tweaks panel (Task G)
+   ───────────────────────────────────────────────────────────────────────
+   Anchored to the bottom-right of the .tp-graph host, OFFSET 16px above
+   the minimap (=120px tall, sits at bottom:16px). Bottom offset
+   16 + 120 + 16 = 152px so the two panels don't overlap when both are
+   visible. When the minimap is hidden (showMinimap=false) the tweaks
+   panel STAYS pinned at bottom:152 — auto-reflowing on minimap
+   visibility would mean the operator's eye has to chase the panel
+   around the corner. Predictable position wins over space efficiency.
+
+   Visual language mirrors the legend + minimap (translucent dark
+   surface, subtle accent border, rounded corners, backdrop blur) so
+   all three corner widgets read as a coherent set. The segmented
+   controls + pill toggles follow the prototype's `__TWEAKS_STYLE` but
+   swap the warm cream backgrounds for MLSS dark-mode tokens.
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-tweaks {
+    position: absolute;
+    right: 16px;
+    bottom: 152px;          /* 16 + minimap-h:120 + 16 — see header */
+    width: 280px;
+    max-height: calc(100vh - 32px);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    background: rgba(8, 12, 17, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    font-size: 11.5px;
+    line-height: 1.4;
+    user-select: none;
+    overflow: hidden;
+}
+
+.tp-tweaks-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 8px 10px 14px;
+}
+
+.tp-tweaks-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-tweaks-collapse {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0;
+}
+
+.tp-tweaks-collapse:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-tweaks-body {
+    padding: 2px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+}
+
+/* Collapsed state — body hidden, title-bar stays so the operator can
+   click `+` to re-expand. */
+.tp-tweaks[data-collapsed="1"] .tp-tweaks-body {
+    display: none;
+}
+
+.tp-tweaks-section {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--color-text-secondary, #b0bec5);
+    padding: 10px 0 0;
+}
+
+.tp-tweaks-section:first-child {
+    padding-top: 0;
+}
+
+.tp-tweaks-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Horizontal variant — used by toggle rows where the label + pill sit
+   side-by-side rather than stacked. */
+.tp-tweaks-row-h {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.tp-tweaks-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: var(--color-text-secondary, #b0bec5);
+    font-weight: 500;
+}
+
+.tp-tweaks-val {
+    color: var(--color-text-tertiary, #6b7d8d);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Segmented control — flex strip of buttons. Active state lights up
+   the matching button via data-active="1"; the others stay flush
+   with the strip background. */
+.tp-tweaks-seg {
+    display: flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.2);
+    gap: 2px;
+}
+
+.tp-tweaks-seg-btn {
+    appearance: none;
+    flex: 1;
+    padding: 4px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    font: inherit;
+    font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    transition: background .12s, color .12s;
+}
+
+.tp-tweaks-seg-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-tweaks-seg-btn[data-active="1"] {
+    background: var(--color-background-surface-default, #1b2d3e);
+    color: var(--color-text-primary, #ffffff);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .24);
+}
+
+/* Pill toggle — 32×18 button with a sliding knob. Green accent on
+   data-on="1" matches the status-normal token used elsewhere for "on"
+   affordances. */
+.tp-tweaks-toggle-btn {
+    appearance: none;
+    position: relative;
+    width: 32px;
+    height: 18px;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.15);
+    transition: background .15s;
+    cursor: pointer;
+    padding: 0;
+    flex: 0 0 auto;
+}
+
+.tp-tweaks-toggle-btn[data-on="1"] {
+    background: var(--color-status-normal, #56f000);
+}
+
+.tp-tweaks-toggle-btn i {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: transform .15s;
+}
+
+.tp-tweaks-toggle-btn[data-on="1"] i {
+    transform: translateX(14px);
+}
+
+/* ─── Tweak reactions on .tp-graph ───────────────────────────────── */
+/* Each setting reflects into the graph host as a data-attribute; the
+   rules below react to those attributes WITHOUT a full re-render. The
+   edgeStyle change DOES need a graph re-render (the path string is
+   JS-computed, not a CSS rule) — page.mjs::_applyTweaks handles that. */
+
+/* Background variants — replace the default radial-dots pattern from
+   the .tp-graph rule above with whichever pattern the operator picks. */
+.tp-graph[data-background="dots"] {
+    background-image: radial-gradient(rgba(77, 172, 255, .08) 1px,
+                                      transparent 1px);
+    background-size: 24px 24px;
+}
+
+.tp-graph[data-background="grid"] {
+    background-image:
+        linear-gradient(rgba(77, 172, 255, .06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 172, 255, .06) 1px,
+                         transparent 1px);
+    background-size: 24px 24px;
+}
+
+.tp-graph[data-background="grid-fine"] {
+    background-image:
+        linear-gradient(rgba(77, 172, 255, .04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(77, 172, 255, .04) 1px,
+                         transparent 1px);
+    background-size: 12px 12px;
+}
+
+.tp-graph[data-background="stars"] {
+    background-image: radial-gradient(rgba(255, 255, 255, .10) 0.5px,
+                                      transparent 0.5px);
+    background-size: 32px 32px;
+}
+
+.tp-graph[data-background="base"] {
+    background-image: none;
+}
+
+/* Density — compact mode trims card padding so more nodes fit on
+   screen at once. Only the cards are touched; the corner widgets stay
+   their normal size. */
+.tp-graph[data-density="compact"] .tp-card {
+    padding: 6px 8px;
+    font-size: 11px;
+}
+
+.tp-graph[data-density="compact"] .tp-card-title {
+    font-size: 12px;
+}
+
+/* Card style — solid fills the card background with the surface token;
+   outline keeps the existing semi-translucent header colour. The
+   default .tp-card rule already paints background-base-header, so the
+   outline state is the no-op default; solid mode swaps in the brighter
+   surface token. */
+.tp-graph[data-card-style="solid"] .tp-card {
+    background: var(--color-background-surface-default, #1b2d3e);
+}
+
+.tp-graph[data-card-style="outline"] .tp-card {
+    background: var(--color-background-base-header, #080c11);
+}
+
+/* Live feel — heavier stroke widths on edges. The default .tp-edge
+   rule paints stroke-width:1.5 (set inline by graph.mjs). These
+   rules override per `liveFeel` so the operator can dial in subtle /
+   medium / heavy. !important is necessary because graph.mjs sets the
+   stroke-width via setAttribute, which would otherwise win the
+   specificity tie. */
+.tp-graph[data-live-feel="subtle"] .tp-edge {
+    stroke-width: 1 !important;
+}
+
+.tp-graph[data-live-feel="medium"] .tp-edge {
+    stroke-width: 1.5 !important;
+}
+
+.tp-graph[data-live-feel="heavy"] .tp-edge {
+    stroke-width: 2.5 !important;
+}

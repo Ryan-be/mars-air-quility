@@ -465,6 +465,29 @@ test("boot: graph host contains a .tp-minimap after mount (Task F)", async () =>
 });
 
 
+test("boot: graph host contains a .tp-tweaks panel after mount (Task G)", async () => {
+  // After boot the graph host should contain the bottom-right Tweaks
+  // panel — mounted as a sibling of the pan/zoom wrapper alongside
+  // the legend + minimap so it stays pinned to the viewport corner.
+  // The panel reads/writes the persisted tweaks dict via the page
+  // boot's onChange callback (page.mjs::_applyTweaks).
+  const dom = _newDom();
+  global.EventSource = _mockEventSourceCtor();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
+    grows: [], effectors: [], layout: {},
+  }) });
+  const doc = dom.window.document;
+  const graph = doc.getElementById("tp-graph-host");
+  const tweaks = graph.querySelector(".tp-tweaks");
+  assert.ok(tweaks,
+    "graph host contains the bottom-right .tp-tweaks panel");
+  // Sibling of .tp-graph-inner (host-level, not inside the world).
+  assert.equal(tweaks.parentElement, graph,
+    ".tp-tweaks is a direct child of the graph host (not the world wrap)");
+});
+
+
 test("boot: topbar contains the zoom widget after mount (Task D)", async () => {
   // Smoke check that the boot wires the new +/level%/− zoom widget
   // into the topbar host. The widget must include both zoom buttons

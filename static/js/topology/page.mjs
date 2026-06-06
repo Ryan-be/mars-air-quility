@@ -34,6 +34,8 @@ import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
 import { renderMinimap } from "./components/minimap.mjs";
+import { renderTweaksPanel } from "./components/tweaks-panel.mjs";
+import { loadTweaks, saveTweaks } from "./tweaks-store.mjs";
 import { computeStats } from "./stats.mjs";
 import { subscribe } from "./sse.mjs";
 // Card renderers — wired in Phase 6 Task 6.7. Until then renderGraph
@@ -238,6 +240,15 @@ export async function boot({ fetchFn = fetch } = {}) {
     history: {},
   };
 
+  // ── Tweaks (Task G) ──────────────────────────────────────────────
+  // Operator-tweakable canvas appearance settings. Persisted under
+  // localStorage key `mlss.topology.tweaks` so the last choices survive
+  // a reload. The panel itself is mounted inside mountGraph() (so it
+  // re-paints alongside the legend + minimap on every re-render);
+  // `tweaks` is the mutable single source of truth that the panel's
+  // onChange callback writes into and _applyTweaks reads back out of.
+  const tweaks = loadTweaks();
+
   // Side-panel selection (Phase 8 Task 8.1). Tracks which node the
   // operator has clicked into; null means the panel is collapsed. The
   // panel host is part of the page scaffold so a missing host is a
@@ -307,6 +318,13 @@ export async function boot({ fetchFn = fetch } = {}) {
   // `_lastMinimap.updateTopology(nodes, positions)` so the dots stay
   // in sync.
   let _lastMinimap = null;
+
+  // `_lastLegend` + `_lastTweaksPanel` track the most recently mounted
+  // corner-widget roots so _applyTweaks (Task G) can flip their
+  // `display` style on showLegend / showMinimap changes without forcing
+  // a full mountGraph re-render. Repointed by every mountGraph call.
+  let _lastLegend = null;
+  let _lastTweaksPanel = null;
 
   /**
    * Re-pan the main viewport so the given world coordinate lands at
@@ -570,6 +588,62 @@ export async function boot({ fetchFn = fetch } = {}) {
     _scheduleFlush();
   }
 
+  /**
+   * Apply the current tweaks dict to the live page (Task G).
+   *
+   * Most settings reflect into the DOM as data-attributes on the
+   * graph host so CSS can react without JS re-rendering. Only
+   * `edgeStyle` forces a full mountGraph() because the edge path is
+   * JS-computed (see graph.mjs::edgePath), not a CSS rule. The legend +
+   * minimap visibility is flipped via inline `display` so the gate
+   * toggles even when no re-render fires.
+   *
+   * Called from:
+   *   - boot end (initial paint of the persisted tweaks)
+   *   - mountGraph (so a re-render re-applies the attributes — the
+   *     re-render clears + re-creates the .tp-graph host's children,
+   *     not the host's own dataset, but keeping this call here means
+   *     a future refactor that resets the host doesn't lose state).
+   *   - the tweaks-panel onChange callback (so a control click takes
+   *     effect immediately without waiting for any other event).
+   *
+   * @param {object} t  Current tweaks dict (see TWEAK_DEFAULTS).
+   * @param {object} [opts]
+   * @param {boolean} [opts.skipRemount=false] Skip the edgeStyle
+   *        remount even when t.edgeStyle differs from the rendered
+   *        graph. Used by the mountGraph self-call so we don't
+   *        recurse: mountGraph → _applyTweaks → mountGraph.
+   */
+  let _renderedEdgeStyle = tweaks.edgeStyle;
+  function _applyTweaks(t, { skipRemount = false } = {}) {
+    if (!graph) return;
+    // Data-attribute reactive surface — CSS in topology.css keys off
+    // these to swap background patterns, density spacing, card fills,
+    // and edge stroke widths without any JS work.
+    if (graph.dataset) {
+      graph.dataset.edgeStyle = t.edgeStyle;
+      graph.dataset.cardStyle = t.nodeStyle;
+      graph.dataset.density = t.density;
+      graph.dataset.background = t.background;
+      graph.dataset.liveFeel = t.liveFeel;
+    }
+    // Legend + Minimap visibility — flip the inline `display` on the
+    // mounted widgets directly. mountGraph repoints these refs on
+    // every re-render so a stale handle here is impossible.
+    if (_lastLegend) _lastLegend.style.display = t.showLegend ? "" : "none";
+    if (_lastMinimap) _lastMinimap.style.display = t.showMinimap ? "" : "none";
+    // edgeStyle is the only setting that needs a JS re-render — the
+    // path string comes from edgePath(a, b, style) at edge-finalise
+    // time. Skip the re-render if the style hasn't actually changed,
+    // and skip it entirely on the self-call from mountGraph (the
+    // graph just rendered with the right style, so a recursion would
+    // be wasteful AND would re-mount the freshly-built tweaks panel).
+    if (!skipRemount && t.edgeStyle !== _renderedEdgeStyle) {
+      _renderedEdgeStyle = t.edgeStyle;
+      mountGraph();
+    }
+  }
+
   function mountGraph() {
     const { wrapper: wrap, finaliseEdges } = renderGraph({
       nodes: store.nodes,
@@ -581,6 +655,11 @@ export async function boot({ fetchFn = fetch } = {}) {
         onMode: _onMode,
         history: store.history,
       },
+      // Task G — the panel's Edge style picker drives this. mountGraph
+      // re-runs on every settings change for edgeStyle so the edges
+      // re-compute against the picked style; CSS-only settings (density,
+      // background, etc.) reflect via _applyTweaks without re-rendering.
+      edgeStyle: tweaks.edgeStyle,
     });
     graph.replaceChildren(wrap);
     // Edges are built AFTER the wrapper is mounted so the post-mount
@@ -589,21 +668,25 @@ export async function boot({ fetchFn = fetch } = {}) {
     // to fall back to the stale `_cardHalfSize` estimates.
     finaliseEdges();
     // ── Bottom-left Legend (Task E) ───────────────────────────────
-    // Always-visible floating widget explaining the three node-kind
+    // Always-mounted floating widget explaining the three node-kind
     // swatches and the two edge states. Mounted as a sibling of the
     // pan/zoom wrapper inside the graph host so it stays pinned to the
     // viewport corner (rather than scrolling with the world).
     //
-    // TODO(Task G): the tweaks panel will gate this via a
-    // `showLegend` setting — mirror the prototype's `t.showLegend`
-    // toggle. For now the legend is always mounted.
-    graph.appendChild(renderLegend({ ownerDocument: document }));
+    // Visibility gated on tweaks.showLegend (Task G) — the panel's
+    // Legend toggle flips this on each click. Mounted unconditionally
+    // so the tweaks-panel can re-show it via a one-line style flip
+    // without forcing a graph re-render.
+    const legend = renderLegend({ ownerDocument: document });
+    if (!tweaks.showLegend) legend.style.display = "none";
+    graph.appendChild(legend);
+    _lastLegend = legend;
     // ── Bottom-right Minimap (Task F) ────────────────────────────
     // Scaled overview of every node + a viewport-indicator rectangle
     // tracking the main canvas's pan + zoom. Click or drag inside the
     // minimap re-pans the main viewport via _panToWorldCenter (zoom
-    // level preserved). Mounted hidden so Task G's tweaks panel can
-    // toggle visibility via a `showMinimap` setting.
+    // level preserved). Mounted hidden by default; tweaks-panel's
+    // Minimap toggle (Task G) flips visibility.
     const minimap = renderMinimap({
       nodes: store.nodes,
       positions: store.positions,
@@ -612,9 +695,34 @@ export async function boot({ fetchFn = fetch } = {}) {
       onPan: (wx, wy) => _panToWorldCenter(wx, wy),
       ownerDocument: document,
     });
-    minimap.style.display = "none";
+    minimap.style.display = tweaks.showMinimap ? "" : "none";
     graph.appendChild(minimap);
     _lastMinimap = minimap;
+    // ── Bottom-right Tweaks panel (Task G) ────────────────────────
+    // Floating control panel for canvas appearance. Mounted as a
+    // sibling of the pan/zoom wrapper alongside legend + minimap.
+    // Position pinned via CSS (bottom:152px, right:16px) so it sits
+    // ABOVE the minimap — see topology.css `.tp-tweaks`.
+    const tweaksPanel = renderTweaksPanel({
+      initial: tweaks,
+      onChange: (key, value, allTweaks) => {
+        Object.assign(tweaks, allTweaks);
+        saveTweaks(allTweaks);
+        _applyTweaks(allTweaks);
+      },
+      ownerDocument: document,
+    });
+    graph.appendChild(tweaksPanel);
+    _lastTweaksPanel = tweaksPanel;
+    // Reflect persisted state onto the graph host as data-attributes so
+    // CSS reactive rules pick them up — see _applyTweaks for the
+    // attribute-level wiring. This handles both first paint AND
+    // re-paints (mountGraph runs on viewport changes, drags, etc.).
+    // skipRemount=true breaks the recursion: mountGraph just rendered
+    // with the current edgeStyle, so kicking off another mountGraph
+    // would be pure waste (and would re-build the freshly-mounted
+    // tweaks panel + lose its collapse state).
+    _applyTweaks(tweaks, { skipRemount: true });
     // Re-wire interaction handlers on every render — they hold
     // closures over the now-stale element references otherwise.
     setupPan({

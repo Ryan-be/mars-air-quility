@@ -265,6 +265,11 @@ function _measureCardSizes(rootEl) {
 function _finaliseEdges(wrapper, ctx) {
   const { nodes, positions, doc } = ctx;
   const measureFn = ctx.measure || _measureCardSizes;
+  // Edge style — defaults to "bezier" to preserve the historical
+  // appearance for callers that don't pass it. Threaded through from
+  // renderGraph() so the page boot's tweaks-panel can flip between
+  // straight / ortho / bezier without touching graph.mjs internals.
+  const style = ctx.edgeStyle || "bezier";
   const edgesG = wrapper.querySelector("g.tp-edges");
   if (!edgesG) return;
   // Clear any previous paths so a re-run (e.g. after a drag) doesn't
@@ -296,7 +301,7 @@ function _finaliseEdges(wrapper, ctx) {
       anchorOn(bPos, aPos, sizeC.w, sizeC.h), bPos, EDGE_OUTSET_PX,
     );
     const colour = edgeColorFor(parent, child);
-    const d = edgePath(aAnc, bAnc, "bezier");
+    const d = edgePath(aAnc, bAnc, style);
     const path = doc.createElementNS(SVG_NS, "path");
     path.setAttribute("class", "tp-edge");
     path.setAttribute("d", d);
@@ -327,9 +332,15 @@ function _finaliseEdges(wrapper, ctx) {
  * @param {{x: number, y: number, k: number}} args.viewport
  * @param {Document} args.ownerDocument
  * @param {object} [args.handlers]  Optional callbacks for node cards.
+ * @param {"straight"|"ortho"|"bezier"} [args.edgeStyle="bezier"]
+ *        Edge path style — threaded through to `_finaliseEdges` so the
+ *        tweaks panel (Task G) can swap styles without internal knowledge.
  * @returns {{wrapper: HTMLElement, finaliseEdges: (opts?: object) => void}}
  */
-export function renderGraph({ nodes, positions, viewport, ownerDocument, handlers = {} }) {
+export function renderGraph({
+  nodes, positions, viewport, ownerDocument, handlers = {},
+  edgeStyle = "bezier",
+}) {
   const doc = ownerDocument || document;
 
   const inner = doc.createElement("div");
@@ -381,6 +392,9 @@ export function renderGraph({ nodes, positions, viewport, ownerDocument, handler
     _finaliseEdges(inner, {
       nodes, positions, doc,
       measure: opts.measure,
+      // Per-call override wins; otherwise fall back to the style
+      // the wrapper was rendered with.
+      edgeStyle: opts.edgeStyle || edgeStyle,
     });
   }
 
