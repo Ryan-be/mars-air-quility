@@ -33,6 +33,7 @@ import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
+import { renderMinimap } from "./components/minimap.mjs";
 import { computeStats } from "./stats.mjs";
 import { subscribe } from "./sse.mjs";
 // Card renderers — wired in Phase 6 Task 6.7. Until then renderGraph
@@ -296,6 +297,42 @@ export async function boot({ fetchFn = fetch } = {}) {
   // re-rendering the whole topbar (which would churn 15+ DOM nodes
   // and rebind every click handler 5x per second on trackpad scroll).
   let _lastTopbarRoot = null;
+
+  // `_lastMinimap` is the most recently mounted minimap root. The
+  // setupZoom + setupPan onChange callbacks call
+  // `_lastMinimap.updateViewport(vp, rect)` on every tick so the
+  // viewport-indicator rectangle tracks the main canvas without
+  // re-mounting the dots + edges. SSE topology updates (add/remove
+  // effector via _onDelete + the onAddEffector flow) call
+  // `_lastMinimap.updateTopology(nodes, positions)` so the dots stay
+  // in sync.
+  let _lastMinimap = null;
+
+  /**
+   * Re-pan the main viewport so the given world coordinate lands at
+   * the centre of the visible canvas. Zoom level (viewport.k) is
+   * preserved — the operator's mental scale doesn't reset when they
+   * click the minimap. Mirrors the Recenter button's "mutate
+   * store.viewport + mountGraph()" pattern; sharing the same path
+   * keeps the SSE re-render / zoom-readout / minimap-indicator updates
+   * consistent across both code paths.
+   */
+  function _panToWorldCenter(wx, wy) {
+    if (!graph) return;
+    const rect = graph.getBoundingClientRect();
+    // Inverse of applyViewport's `translate(vp.x, vp.y) scale(vp.k)`:
+    // a world point (wx, wy) ends up at screen (vp.x + wx*vp.k,
+    // vp.y + wy*vp.k). Solving for vp.x / vp.y with the screen point
+    // pinned to the host centre gives the formula below.
+    const cx = (rect.width || 0) / 2;
+    const cy = (rect.height || 0) / 2;
+    store.viewport = {
+      x: cx - wx * store.viewport.k,
+      y: cy - wy * store.viewport.k,
+      k: store.viewport.k,
+    };
+    mountGraph();
+  }
 
   // Shared zoom-button factor — 1.2 per click matches the prototype's
   // `zoomBy(setViewport, wrapRef, 1.2)` exactly. Used by onZoomIn / Out.
@@ -561,6 +598,23 @@ export async function boot({ fetchFn = fetch } = {}) {
     // `showLegend` setting — mirror the prototype's `t.showLegend`
     // toggle. For now the legend is always mounted.
     graph.appendChild(renderLegend({ ownerDocument: document }));
+    // ── Bottom-right Minimap (Task F) ────────────────────────────
+    // Scaled overview of every node + a viewport-indicator rectangle
+    // tracking the main canvas's pan + zoom. Click or drag inside the
+    // minimap re-pans the main viewport via _panToWorldCenter (zoom
+    // level preserved). Mounted hidden so Task G's tweaks panel can
+    // toggle visibility via a `showMinimap` setting.
+    const minimap = renderMinimap({
+      nodes: store.nodes,
+      positions: store.positions,
+      viewport: store.viewport,
+      getViewportRect: () => graph.getBoundingClientRect(),
+      onPan: (wx, wy) => _panToWorldCenter(wx, wy),
+      ownerDocument: document,
+    });
+    minimap.style.display = "none";
+    graph.appendChild(minimap);
+    _lastMinimap = minimap;
     // Re-wire interaction handlers on every render — they hold
     // closures over the now-stale element references otherwise.
     setupPan({
@@ -569,6 +623,9 @@ export async function boot({ fetchFn = fetch } = {}) {
       onChange: (vp) => {
         store.viewport = vp;
         applyViewport(wrap, vp);
+        if (_lastMinimap) {
+          _lastMinimap.updateViewport(vp, graph.getBoundingClientRect());
+        }
       },
     });
     setupZoom({
@@ -584,6 +641,9 @@ export async function boot({ fetchFn = fetch } = {}) {
         if (_lastTopbarRoot
             && typeof _lastTopbarRoot.updateZoomLevel === "function") {
           _lastTopbarRoot.updateZoomLevel(vp.k);
+        }
+        if (_lastMinimap) {
+          _lastMinimap.updateViewport(vp, graph.getBoundingClientRect());
         }
       },
     });

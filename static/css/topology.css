@@ -667,6 +667,95 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   Floating Minimap widget (Task F)
+   ───────────────────────────────────────────────────────────────────────
+   Anchored to the bottom-right of the .tp-graph host with 16px insets —
+   mirrors the Legend's bottom-left positioning so the two floating
+   widgets bookend the canvas corners. Visual language matches the
+   Legend (semi-transparent dark surface, subtle accent border, rounded
+   corners, backdrop blur) so the two widgets read as a coherent pair.
+   Width/height match MINIMAP_W × MINIMAP_H from components/minimap.mjs
+   (180 × 120) — if those constants change there, mirror the change here.
+
+   pointer-events:auto + cursor:crosshair because the minimap intercepts
+   clicks for click-pan (its own handlers stopPropagation so the host's
+   pan handler doesn't also fire). The node dots and edges use the same
+   AstroUXDS-derived status-* tokens as the Legend swatches so the kind
+   colours stay consistent across all topology chrome. The viewport
+   indicator uses the standby (hub) blue at low opacity so it reads as
+   a focus overlay rather than competing with the kind dots.
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-minimap {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    width: 180px;
+    height: 120px;
+    z-index: 5;
+    background: rgba(8, 12, 17, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    /* Minimap intercepts clicks for the click-pan behaviour; the
+       internal handlers stopPropagation so the host's pan handler
+       doesn't also fire. */
+    pointer-events: auto;
+    cursor: crosshair;
+    user-select: none;
+    overflow: hidden;
+}
+
+.tp-minimap-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+/* Edges are structural overview only — a faint constant-colour line
+   reads as "connectivity" without the per-effector colour noise the
+   main canvas edges carry. */
+.tp-minimap-edge {
+    stroke: var(--color-text-secondary, #b0bec5);
+    stroke-width: 0.5;
+    opacity: 0.4;
+    fill: none;
+}
+
+/* Base node-dot styling. The per-kind variants below override `fill`
+   so the dots colour-match the Legend swatches. */
+.tp-minimap-node {
+    fill: var(--color-text-secondary, #b0bec5);
+    stroke: none;
+}
+
+.tp-minimap-node-hub {
+    fill: var(--color-status-standby, #2dccff);
+}
+
+.tp-minimap-node-grow {
+    fill: var(--color-status-normal, #56f000);
+}
+
+.tp-minimap-node-effector {
+    fill: var(--color-status-serious, #ffb302);
+}
+
+/* Viewport indicator — a translucent blue rectangle tracking the main
+   canvas's pan + zoom. Reuses the standby (hub) blue at 10% fill so
+   the overlay reads as "current focus" without competing with the
+   kind dots. pointer-events:none lets click-to-pan still fire on the
+   underlying SVG when the operator clicks inside the indicator. */
+.tp-minimap-viewport {
+    fill: rgba(45, 204, 255, 0.10);
+    stroke: rgba(45, 204, 255, 0.5);
+    stroke-width: 1;
+    pointer-events: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
    Node cards (Phase 6)
    ───────────────────────────────────────────────────────────────────────
    Shared card chrome + per-type left stripe colour. Hub / grow /
