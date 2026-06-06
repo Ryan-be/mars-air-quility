@@ -542,6 +542,131 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   Floating Legend widget (Task E)
+   ───────────────────────────────────────────────────────────────────────
+   Anchored to the bottom-left of the .tp-graph host with 16px insets.
+   Visual language follows the topbar — semi-transparent dark surface,
+   subtle border, rounded corners, 12px body font. The swatches reuse
+   the canonical AstroUXDS-derived status-* tokens (rather than the
+   prototype's `--node-hub` / `--node-grow` / `--node-eff` which the
+   MLSS codebase doesn't declare); same colour everywhere they appear
+   on the canvas (card stripes, status pills, mode buttons).
+   ═════════════════════════════════════════════════════════════════════ */
+
+.tp-legend {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    z-index: 5;
+    /* Match the topbar's surface treatment — translucent dark with
+       a subtle accent border. backdrop-filter is cheap enough on
+       modern hardware that the small blur keeps the dotted background
+       legible behind the panel without making the text fuzzy. */
+    background: rgba(8, 12, 17, 0.78);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    padding: 10px 12px;
+    color: var(--color-text-primary, #ffffff);
+    font-family: 'Roboto', system-ui, sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    /* The operator drags the graph behind / around the legend; the
+       widget itself shouldn't intercept pan/zoom gestures. */
+    pointer-events: none;
+    user-select: none;
+}
+
+.tp-legend-header {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    color: var(--color-text-secondary, #b0bec5);
+    margin-bottom: 6px;
+}
+
+.tp-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
+}
+
+/* Visual gap between the kind rows (Hub / Grow / Effector) and the
+   edge rows (on / off) — mirrors the prototype's marginTop: 4 on the
+   first edge row. */
+.tp-legend-row.is-edge-group {
+    margin-top: 4px;
+}
+
+.tp-legend-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    border: 1px solid transparent;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Node-kind swatches — filled square in the kind's status colour with
+   a matching border so the swatch reads as solid. The token mapping
+   mirrors the per-card --node-color constants in hub-card.mjs,
+   topology-grow-card.mjs, effector-card.mjs. */
+.tp-legend-swatch-hub {
+    background: var(--color-status-standby, #2dccff);
+    border-color: var(--color-status-standby, #2dccff);
+}
+
+.tp-legend-swatch-grow {
+    background: var(--color-status-normal, #56f000);
+    border-color: var(--color-status-normal, #56f000);
+}
+
+.tp-legend-swatch-effector {
+    background: var(--color-status-serious, #ffb302);
+    border-color: var(--color-status-serious, #ffb302);
+}
+
+/* Edge swatch variant — outlined box (no fill) so it reads as an
+   "edge in motion". Default colour is the on/flowing status. */
+.tp-legend-swatch.is-edge {
+    background: transparent;
+    border-color: var(--color-status-normal, #56f000);
+}
+
+/* The 6×1 inner line that gives the on/flowing swatch its "active
+   stroke" cue. The bar is centred via the parent's flexbox. */
+.tp-legend-edge-line {
+    display: inline-block;
+    width: 6px;
+    height: 1px;
+    background: var(--color-status-normal, #56f000);
+}
+
+/* Off variant — empty outlined box in the off-state colour. The inner
+   <i> is never appended in this mode, so the box stays empty. */
+.tp-legend-swatch.is-edge.is-off {
+    border-color: var(--color-status-off, #a4abb6);
+}
+
+.tp-legend-label {
+    color: var(--color-text-primary, #ffffff);
+}
+
+.tp-legend-hint {
+    margin-top: 6px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 9px;
+    letter-spacing: .05em;
+    color: var(--color-text-tertiary, #6b7d8d);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
    Node cards (Phase 6)
    ───────────────────────────────────────────────────────────────────────
    Shared card chrome + per-type left stripe colour. Hub / grow /

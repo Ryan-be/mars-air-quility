@@ -32,6 +32,7 @@ import {
 import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
+import { renderLegend } from "./components/legend.mjs";
 import { computeStats } from "./stats.mjs";
 import { subscribe } from "./sse.mjs";
 // Card renderers — wired in Phase 6 Task 6.7. Until then renderGraph
@@ -550,6 +551,16 @@ export async function boot({ fetchFn = fetch } = {}) {
     // elements have zero-size rects, which would force every anchor
     // to fall back to the stale `_cardHalfSize` estimates.
     finaliseEdges();
+    // ── Bottom-left Legend (Task E) ───────────────────────────────
+    // Always-visible floating widget explaining the three node-kind
+    // swatches and the two edge states. Mounted as a sibling of the
+    // pan/zoom wrapper inside the graph host so it stays pinned to the
+    // viewport corner (rather than scrolling with the world).
+    //
+    // TODO(Task G): the tweaks panel will gate this via a
+    // `showLegend` setting — mirror the prototype's `t.showLegend`
+    // toggle. For now the legend is always mounted.
+    graph.appendChild(renderLegend({ ownerDocument: document }));
     // Re-wire interaction handlers on every render — they hold
     // closures over the now-stale element references otherwise.
     setupPan({

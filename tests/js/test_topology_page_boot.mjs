@@ -420,6 +420,30 @@ test("boot: Re-arrange button re-runs auto-layout (Phase 7 Task 7.3)", async () 
 });
 
 
+test("boot: graph host contains a bottom-left .tp-legend after mount (Task E)", async () => {
+  // After a successful boot the graph host should contain the
+  // floating Legend widget — a sibling of the .tp-graph-inner pan/zoom
+  // wrapper so it stays pinned to the viewport corner rather than
+  // scrolling with the world.
+  const dom = _newDom();
+  global.EventSource = _mockEventSourceCtor();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
+    grows: [], effectors: [], layout: {},
+  }) });
+  const doc = dom.window.document;
+  const graph = doc.getElementById("tp-graph-host");
+  const legend = graph.querySelector(".tp-legend");
+  assert.ok(legend,
+    "graph host contains the bottom-left .tp-legend widget");
+  // The legend lives at the host level (alongside .tp-graph-inner)
+  // — not inside the world wrapper — so it stays put when the
+  // operator pans / zooms.
+  assert.equal(legend.parentElement, graph,
+    ".tp-legend is a direct child of the graph host (not the world wrap)");
+});
+
+
 test("boot: topbar contains the zoom widget after mount (Task D)", async () => {
   // Smoke check that the boot wires the new +/level%/− zoom widget
   // into the topbar host. The widget must include both zoom buttons
