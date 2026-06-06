@@ -107,24 +107,29 @@ class TestStartSmartPlugEvaluator:
 
         assert state_module.fan_smart_plug is state_module.smart_plugs[1]
 
-    def test_legacy_fan_alias_left_untouched_when_id_1_absent(
+    def test_legacy_fan_alias_cleared_when_no_hub_fan_row_exists(
         self, startup_env, monkeypatch,
     ):
-        """When the migration hasn't seeded a fan (no env var on first
-        boot), don't clobber any pre-existing fan_smart_plug value the
-        rest of app.py might have set."""
+        """When no enabled hub fan row exists, the runtime registry's
+        alias recompute drops fan_smart_plug to None — strictly
+        reflecting DB state, no stale handles left dangling.
+
+        Previously this helper left any pre-existing fan_smart_plug
+        sentinel untouched; with the dynamic-effector-config runtime
+        registry (commit 033bc6c) the alias is auto-recomputed on
+        every load_all_from_db / mutation and reflects the DB."""
         _db_path, state_module = startup_env
         sentinel = MagicMock(name="pre-existing fan handle")
         state_module.fan_smart_plug = sentinel
-        # No rows seeded → smart_plugs stays empty → fan_smart_plug
-        # should keep its sentinel value.
+        # No rows seeded → no hub fan candidates → alias recomputes to None.
         from mlss_monitor.app import _start_smart_plug_evaluator
-        from mlss_monitor.effectors import evaluator
+        from mlss_monitor.effectors import evaluator, runtime
         monkeypatch.setattr(evaluator, "start_evaluator",
                             lambda: MagicMock(name="thread"))
+        runtime._reset_for_test()
         _start_smart_plug_evaluator(state_module)
 
-        assert state_module.fan_smart_plug is sentinel
+        assert state_module.fan_smart_plug is None
 
     def test_starts_evaluator_thread_and_stashes_handle(
         self, startup_env, monkeypatch,
@@ -137,3 +142,24 @@ class TestStartSmartPlugEvaluator:
                             lambda: sentinel_thread)
         _start_smart_plug_evaluator(state_module)
         assert state_module.smart_plug_evaluator is sentinel_thread
+
+    def test_evaluator_startup_populates_runtime_registry(
+        self, startup_env, monkeypatch,
+    ):
+        """After _start_smart_plug_evaluator runs, runtime.list_handles()
+        returns one handle per enabled row — proving the function delegates
+        to runtime.load_all_from_db() rather than mutating state.smart_plugs
+        directly."""
+        db_path, state_module = startup_env
+        _seed(db_path, "Fan A", "192.0.2.10", plug_id=1)
+        _seed(db_path, "Fan B", "192.0.2.11", plug_id=2)
+        _seed(db_path, "Spare", "192.0.2.12", is_enabled=0, plug_id=3)
+        from mlss_monitor.app import _start_smart_plug_evaluator
+        from mlss_monitor.effectors import evaluator, runtime
+        monkeypatch.setattr(evaluator, "start_evaluator",
+                            lambda: MagicMock(name="thread"))
+        runtime._reset_for_test()
+        _start_smart_plug_evaluator(state_module)
+        handles = runtime.list_handles()
+        assert len(handles) == 2, "disabled row must not have a handle"
+        assert 1 in handles and 2 in handles
