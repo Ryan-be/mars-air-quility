@@ -234,8 +234,8 @@ def apply_state(plug_id: int, desired_state: str) -> tuple[dict, int]:
     if row is None:
         return {"error": "not_found"}, 404
 
-    handle = (state.smart_plugs.get(plug_id)
-              if getattr(state, "smart_plugs", None) else None)
+    from mlss_monitor.effectors import runtime as _eff_runtime  # local — avoid circular import
+    handle = _eff_runtime.get_handle(plug_id)
 
     if desired_state in ("on", "off"):
         # Best-effort network call. Tests stub asyncio out so this is a

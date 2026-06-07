@@ -277,11 +277,12 @@ class TestControlFanAsyncDispatch:
         monkeypatch.setattr(
             "mlss_monitor.effectors.store.DB_FILE", dbl.DB_FILE,
         )
-        # state.smart_plugs is the runtime registry the shim uses to
-        # look up the live plug handle.
+        # apply_state now resolves handles via runtime.get_handle rather
+        # than the stale state.smart_plugs snapshot.
+        import mlss_monitor.effectors.runtime as _eff_runtime
         monkeypatch.setattr(
-            app_state, "smart_plugs", {1: app_state.fan_smart_plug},
-            raising=False,
+            _eff_runtime, "get_handle",
+            lambda plug_id: app_state.fan_smart_plug,
         )
         self._seed_fan_row(dbl.DB_FILE)
         return calls, mock_future
