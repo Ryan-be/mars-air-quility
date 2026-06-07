@@ -298,11 +298,10 @@ export async function boot({ fetchFn = fetch } = {}) {
             ownerDocument: document,
             onSave: async (patch) => {
               const numericId = parseInt(node.id.split(":")[1], 10);
-              try {
-                await updateEffector(numericId, patch, fetchFn);
-              } catch (exc) {
-                console.warn("updateEffector failed:", exc);
-              }
+              // Re-throw on error — the modal catches err.fields and
+              // renders per-field inline messages.  Only close on success.
+              await updateEffector(numericId, patch, fetchFn);
+              backdrop.remove();
             },
             onCancel: () => backdrop.remove(),
             onDelete: () => {

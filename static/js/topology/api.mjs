@@ -146,7 +146,14 @@ export async function updateEffector(id, patch, fetchFn = fetch) {
     body: JSON.stringify(patch),
   });
   if (!r.ok) {
-    throw new Error(`updateEffector HTTP ${r.status}`);
+    // Attempt to read a JSON error body — the server may include a
+    // `fields` map for field-level validation messages (e.g. duplicate
+    // kasa_host).  The modal's onSave handler re-throws this error; the
+    // modal itself reads err.fields to render per-field inline messages.
+    const body = await r.json().catch(() => ({}));
+    const err = new Error(`updateEffector HTTP ${r.status}`);
+    if (body && body.fields) err.fields = body.fields;
+    throw err;
   }
   return r.json();
 }

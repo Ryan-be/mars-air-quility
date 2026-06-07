@@ -5,6 +5,10 @@
  * renderEditEffectorModal({initial, onSave, onCancel, onDelete,
  *   onReconnect, isCreate, ownerDocument}) returns a DOM element
  * (.tp-modal-backdrop) that contains all form fields + buttons.
+ *
+ * Task 14 adds integration tests that boot the full page, open the modal
+ * via the side-panel Edit button, and assert the PATCH call + close
+ * behaviour.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,6 +16,7 @@ import { JSDOM } from "jsdom";
 
 import { renderEditEffectorModal } from
   "../../static/js/topology/components/edit-effector-modal.mjs";
+import { boot } from "../../static/js/topology/page.mjs";
 
 
 function _newDom() {
@@ -138,6 +143,235 @@ test("renderEditEffectorModal: validation error from onSave is displayed inline"
   );
   dom.window.close();
 });
+
+
+// ─── Task 14 integration helpers ──────────────────────────────────────────
+
+/** Full-page DOM with tp-* host elements and admin role. */
+function _bootDom() {
+  const dom = new JSDOM(
+    `<!doctype html><html><body data-role="admin">
+      <section class="tp-app" id="tp-app" data-role="admin">
+        <header id="tp-topbar-host"></header>
+        <div    id="tp-graph-host"></div>
+        <footer id="tp-statusbar-host"></footer>
+        <aside  id="tp-sidepanel-host" class="hidden"></aside>
+      </section>
+    </body></html>`,
+  );
+  global.document = dom.window.document;
+  global.window = dom.window;
+  return dom;
+}
+
+/** Base topology snapshot used in integration tests. */
+function _topology() {
+  return {
+    hub: { id: "hub", kind: "hub", label: "MLSS Hub", sensors: {} },
+    grows: [],
+    effectors: [{
+      id: "effector:7", kind: "effector", parent: "hub",
+      label: "Room fan", effector_type: "fan", mode: "auto",
+      current_state: "off", is_enabled: 1, protocol: "kasa",
+    }],
+    layout: {},
+  };
+}
+
+/**
+ * Build a fetchFn that returns the base topology for GET requests and
+ * delegates PATCH to `onPatch` if provided.
+ */
+function _multiFetch({ onPatch } = {}) {
+  return async (url, opts = {}) => {
+    if (opts.method === "PATCH" && onPatch) {
+      return onPatch(url, opts);
+    }
+    return {
+      ok: true, status: 200,
+      async json() { return _topology(); },
+    };
+  };
+}
+
+/**
+ * Boot the page, click the effector node to open the side panel, then
+ * click the Edit button to open the modal.  Returns the backdrop element.
+ */
+async function _bootAndOpenModal(dom, fetchFn) {
+  await boot({ fetchFn });
+  const doc = dom.window.document;
+
+  // Select the effector node → side panel opens with admin controls.
+  const nodeEl = doc.querySelector(".tp-node[data-node-id='effector:7']");
+  nodeEl.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+    bubbles: true, button: 0, clientX: 0, clientY: 0,
+  }));
+  dom.window.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+    bubbles: true, button: 0, clientX: 0, clientY: 0,
+  }));
+
+  // Click the Edit button in the admin section.
+  const editBtn = doc.querySelector("[data-action='edit-effector']");
+  editBtn.click();
+
+  return doc.querySelector(".tp-modal-backdrop");
+}
+
+/** Flush the micro-task queue (8 rounds covers async chains). */
+async function _flush14() {
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+}
+
+
+// ─── Task 14 integration tests ────────────────────────────────────────────
+
+test("Task 14: modal Save calls PATCH /api/effectors/<id> and closes modal on success",
+  async () => {
+    const dom = _bootDom();
+    const patchCalls = [];
+
+    const fetchFn = _multiFetch({
+      onPatch: async (url, opts) => {
+        patchCalls.push({ url, body: JSON.parse(opts.body) });
+        return {
+          ok: true, status: 200,
+          async json() { return { id: 7, label: "Renamed" }; },
+        };
+      },
+    });
+
+    const backdrop = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(backdrop, "modal opens after Edit click");
+
+    // Change the label field.
+    const labelIn = backdrop.querySelector('[name="label"]');
+    assert.ok(labelIn, "modal has label input");
+    labelIn.value = "Renamed";
+
+    // Click Save.
+    backdrop.querySelector('[data-action="save"]').click();
+    await _flush14();
+
+    assert.equal(patchCalls.length, 1, "PATCH called exactly once");
+    assert.ok(
+      patchCalls[0].url.includes("/api/effectors/7"),
+      `PATCH URL should include effector id; got: ${patchCalls[0].url}`,
+    );
+    assert.equal(
+      dom.window.document.querySelector(".tp-modal-backdrop"), null,
+      "modal removed from DOM after successful save",
+    );
+
+    dom.window.close();
+  },
+);
+
+
+test("Task 14: modal Save with 422 validation error keeps modal open and shows inline error",
+  async () => {
+    const dom = _bootDom();
+
+    const fetchFn = _multiFetch({
+      onPatch: async () => ({
+        ok: false, status: 422,
+        async json() {
+          return { fields: { kasa_host: "duplicate host" } };
+        },
+      }),
+    });
+
+    const backdrop = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(backdrop, "modal opens after Edit click");
+
+    backdrop.querySelector('[data-action="save"]').click();
+    await _flush14();
+
+    // Modal must still be in the DOM.
+    assert.ok(
+      dom.window.document.querySelector(".tp-modal-backdrop"),
+      "modal stays open when save returns a validation error",
+    );
+
+    // Inline field error must appear.
+    const errEl = backdrop.querySelector(
+      ".tp-modal-field-error[data-field='kasa_host']",
+    );
+    assert.ok(errEl, "inline field error element rendered for kasa_host");
+    assert.ok(
+      errEl.textContent.includes("duplicate"),
+      `error text should mention 'duplicate'; got: "${errEl.textContent}"`,
+    );
+
+    dom.window.close();
+  },
+);
+
+
+test("Task 14: after modal Save, SSE device_updated re-renders the effector card",
+  async () => {
+    const dom = _bootDom();
+
+    // Capture the FakeEventSource so we can dispatch SSE events later.
+    const instances = [];
+    class FakeEventSource {
+      constructor(url) {
+        this.url = url; this.listeners = {};
+        this.onerror = null; this.onopen = null; this.closed = false;
+        instances.push(this);
+      }
+      addEventListener(name, fn) { this.listeners[name] = fn; }
+      close() { this.closed = true; }
+      dispatch(name, payload) {
+        const fn = this.listeners[name];
+        if (fn) fn({ data: JSON.stringify(payload) });
+      }
+    }
+    global.EventSource = FakeEventSource;
+
+    const fetchFn = _multiFetch({
+      onPatch: async () => ({
+        ok: true, status: 200,
+        async json() {
+          return {
+            id: 7, label: "Room fan", effector_type: "fan",
+            mode: "auto", current_state: "off", is_enabled: 1,
+            protocol: "kasa", kasa_host: "192.0.2.99", parent: "hub",
+          };
+        },
+      }),
+    });
+
+    const backdrop = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(backdrop, "modal opens after Edit click");
+
+    // Save → closes modal.
+    backdrop.querySelector('[data-action="save"]').click();
+    await _flush14();
+    assert.equal(
+      dom.window.document.querySelector(".tp-modal-backdrop"), null,
+      "modal removed after save",
+    );
+
+    // Server pushes device_updated SSE.
+    assert.ok(instances.length > 0, "EventSource was constructed");
+    instances[0].dispatch("device_updated", {
+      id: 7, kind: "effector", parent: "hub",
+      label: "Room fan", effector_type: "fan", mode: "auto",
+      current_state: "off", is_enabled: 1, protocol: "kasa",
+      kasa_host: "192.0.2.99",
+    });
+    await _flush14();
+
+    // The effector card should still be present in the graph (re-rendered).
+    const card = dom.window.document.querySelector(
+      ".tp-node[data-node-id='effector:7']",
+    );
+    assert.ok(card, "effector card still present after SSE device_updated");
+
+    dom.window.close();
+  },
+);
 
 
 test("renderEditEffectorModal: Cancel fires onCancel", () => {
