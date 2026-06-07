@@ -153,7 +153,14 @@ def _recompute_legacy_fan_alias() -> None:
                 and row.get("is_enabled")):
             candidates.append(row["id"])
     candidates.sort()
-    if candidates:
-        app_state.fan_smart_plug = _handles.get(candidates[0])
-    else:
-        app_state.fan_smart_plug = None
+    # Walk in id order and pick the first one that has a live handle.
+    # A row may be is_enabled=1 in the DB but have no runtime handle (e.g.
+    # the handle was explicitly removed via runtime.remove() as part of a
+    # disable flow that hasn't yet persisted back to the DB row — the DB
+    # write and the handle drop are two separate steps for the caller).
+    for cid in candidates:
+        handle = _handles.get(cid)
+        if handle is not None:
+            app_state.fan_smart_plug = handle
+            return
+    app_state.fan_smart_plug = None
