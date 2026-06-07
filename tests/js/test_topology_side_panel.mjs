@@ -904,3 +904,126 @@ test("boot: clicking close × on an open panel re-hides it", async () => {
   assert.ok(host.classList.contains("hidden"),
     "host regains 'hidden' class after close — panel slides back off");
 });
+
+
+// ─── Task 13 — admin actions section ──────────────────────────────────────
+
+test("effector panel admin: Edit button rendered when isAdmin=true", () => {
+  const dom = _newDom();
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const editBtn = el.querySelector("[data-action='edit-effector']");
+  assert.ok(editBtn, "admin section has an Edit button");
+  assert.match(editBtn.textContent.toLowerCase(), /edit/);
+});
+
+
+test("effector panel admin: Edit button absent when isAdmin=false", () => {
+  const dom = _newDom();
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: false, callbacks: {},
+  });
+  assert.equal(
+    el.querySelector("[data-action='edit-effector']"), null,
+    "non-admin must not see Edit button",
+  );
+});
+
+
+test("effector panel admin: Reconnect button rendered only for kasa protocol", () => {
+  const dom = _newDom();
+  const kasaNode = { ...sampleEffector, protocol: "kasa" };
+  const kasaEl = renderSidePanel({
+    node: kasaNode, allNodes: [sampleHub, kasaNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  assert.ok(
+    kasaEl.querySelector("[data-action='reconnect-effector']"),
+    "kasa node shows Reconnect button",
+  );
+
+  const tasmotaNode = { ...sampleEffector, protocol: "tasmota" };
+  const tasmotaEl = renderSidePanel({
+    node: tasmotaNode, allNodes: [sampleHub, tasmotaNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  assert.equal(
+    tasmotaEl.querySelector("[data-action='reconnect-effector']"), null,
+    "tasmota node must NOT show Reconnect button",
+  );
+});
+
+
+test("effector panel admin: Enabled toggle reflects is_enabled state", () => {
+  const dom = _newDom();
+  // sampleEffector.is_enabled = 1 → data-on="1", text "Enabled"
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const toggle = el.querySelector(".tp-enabled-toggle");
+  assert.ok(toggle, "Enabled toggle rendered");
+  assert.equal(toggle.dataset.on, "1", "data-on='1' when is_enabled=1");
+  assert.match(toggle.textContent.toLowerCase(), /enabled/);
+
+  // Disabled node → data-on="0", text "Disabled"
+  const disabledNode = { ...sampleEffector, is_enabled: 0 };
+  const el2 = renderSidePanel({
+    node: disabledNode, allNodes: [sampleHub, disabledNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const toggle2 = el2.querySelector(".tp-enabled-toggle");
+  assert.equal(toggle2.dataset.on, "0", "data-on='0' when is_enabled=0");
+  assert.match(toggle2.textContent.toLowerCase(), /disabled/);
+});
+
+
+test("effector panel admin: clicking Edit fires onEdit(node)", () => {
+  const dom = _newDom();
+  const calls = [];
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onEdit: (n) => calls.push(n) },
+  });
+  el.querySelector("[data-action='edit-effector']")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, sampleEffector.id);
+});
+
+
+test("effector panel admin: clicking Reconnect fires onReconnect(node)", () => {
+  const dom = _newDom();
+  const calls = [];
+  const kasaNode = { ...sampleEffector, protocol: "kasa" };
+  const el = renderSidePanel({
+    node: kasaNode, allNodes: [sampleHub, kasaNode],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onReconnect: (n) => calls.push(n) },
+  });
+  el.querySelector("[data-action='reconnect-effector']")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, kasaNode.id);
+});
+
+
+test("effector panel admin: toggling Enabled fires onEnabledToggle(node, newValue)", () => {
+  const dom = _newDom();
+  const calls = [];
+  // sampleEffector.is_enabled = 1 → clicking toggle passes !1 = false
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onEnabledToggle: (n, v) => calls.push({ id: n.id, v }) },
+  });
+  el.querySelector(".tp-enabled-toggle")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, sampleEffector.id);
+  assert.equal(calls[0].v, false, "flipped from is_enabled=1 → false");
+});

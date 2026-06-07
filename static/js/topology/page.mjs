@@ -22,6 +22,7 @@
 
 import {
   fetchTopology, setEffectorState, patchLayout, resetLayout,
+  updateEffector, reconnectEffector,
 } from "./api.mjs";
 import { autoLayout } from "./layout.mjs";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./graph.mjs";
 import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
+import { renderEditEffectorModal } from "./components/edit-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
 import { renderMinimap } from "./components/minimap.mjs";
@@ -289,6 +291,40 @@ export async function boot({ fetchFn = fetch } = {}) {
         },
         onModeChange: _onMode,
         onDelete: _onDelete,
+        onEdit: (node) => {
+          const backdrop = renderEditEffectorModal({
+            initial: node,
+            isCreate: false,
+            ownerDocument: document,
+            onSave: async (patch) => {
+              const numericId = parseInt(node.id.split(":")[1], 10);
+              try {
+                await updateEffector(numericId, patch, fetchFn);
+              } catch (exc) {
+                console.warn("updateEffector failed:", exc);
+              }
+            },
+            onCancel: () => backdrop.remove(),
+            onDelete: () => {
+              backdrop.remove();
+              _onDelete(node.id);
+            },
+            onReconnect: () => {
+              const numericId = parseInt(node.id.split(":")[1], 10);
+              reconnectEffector(numericId, fetchFn).catch(console.warn);
+            },
+          });
+          document.body.appendChild(backdrop);
+        },
+        onReconnect: (node) => {
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          reconnectEffector(numericId, fetchFn).catch(console.warn);
+        },
+        onEnabledToggle: (node, newValue) => {
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          updateEffector(numericId, { is_enabled: newValue ? 1 : 0 }, fetchFn)
+            .catch(console.warn);
+        },
       },
     });
     sidepanelHost.replaceChildren(panel);

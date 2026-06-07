@@ -305,11 +305,12 @@ function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
   // Schedule grid — Task 8.4 (render-only with v2 marker).
   body.appendChild(_renderScheduleGrid(node, doc));
 
-  // Danger zone — admin-only Delete effector button at the bottom.
-  // Confirmation dialog gates the destructive call so a stray click
-  // doesn't drop a configured plug.
+  // Admin actions — Edit / Reconnect / Enabled toggle / Delete.
+  // Gated behind isAdmin so read-only viewers never see the mutating
+  // controls. The Reconnect button only appears for kasa-protocol nodes
+  // because tasmota devices don't use a persistent TCP handle.
   if (isAdmin) {
-    body.appendChild(_renderDeleteAdmin(node, doc, callbacks));
+    body.appendChild(_renderAdminActions(node, doc, callbacks));
   }
 }
 
@@ -443,6 +444,86 @@ function _renderDeleteAdmin(node, doc, callbacks) {
   });
   sect.appendChild(btn);
   return sect;
+}
+
+
+/**
+ * Extract just the delete button (no section wrapper) so it can be
+ * composed into the broader _renderAdminActions section alongside the
+ * Edit / Reconnect / Enabled controls.
+ *
+ * The confirm-gate is preserved verbatim: a stray click never fires
+ * onDelete without a window.confirm() approval.
+ */
+function _renderDeleteButton(node, doc, callbacks) {
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.className = "tp-delete-effector-btn";
+  btn.dataset.testid = "tp-delete-effector";
+  btn.textContent = "Delete effector";
+  btn.addEventListener("click", () => {
+    const win = doc.defaultView || globalThis;
+    const confirmFn = (win && typeof win.confirm === "function")
+      ? win.confirm
+      : globalThis.confirm;
+    const msg = `Delete "${node.label || node.id}"?\n\n` +
+      "This removes the smart_plugs row + clears its persisted layout. " +
+      "The physical plug isn't touched.";
+    const ok = typeof confirmFn === "function" ? confirmFn(msg) : false;
+    if (!ok) return;
+    if (typeof callbacks.onDelete === "function") {
+      callbacks.onDelete(node.id);
+    }
+  });
+  return btn;
+}
+
+
+/**
+ * Render the admin-only controls block: Edit / Reconnect (kasa only) /
+ * Enabled toggle / Delete.
+ *
+ * Replaces the old single-button _renderDeleteAdmin section so that the
+ * whole admin surface lives in one coherent `.tp-sp-admin` section.
+ */
+function _renderAdminActions(node, doc, callbacks) {
+  const section = doc.createElement("section");
+  section.className = "tp-sp-admin";
+
+  // Edit — opens the edit-effector modal pre-filled with the current row.
+  const edit = doc.createElement("button");
+  edit.type = "button";
+  edit.dataset.action = "edit-effector";
+  edit.textContent = "Edit";
+  edit.addEventListener("click", () => callbacks?.onEdit?.(node));
+  section.appendChild(edit);
+
+  // Reconnect — only meaningful for kasa-protocol devices that hold a
+  // persistent TCP handle; tasmota devices are stateless HTTP so there
+  // is nothing to reconnect.
+  if (node.protocol === "kasa") {
+    const recon = doc.createElement("button");
+    recon.type = "button";
+    recon.dataset.action = "reconnect-effector";
+    recon.textContent = "Reconnect";
+    recon.addEventListener("click", () => callbacks?.onReconnect?.(node));
+    section.appendChild(recon);
+  }
+
+  // Enabled toggle — flips is_enabled without going through the modal.
+  const toggle = doc.createElement("button");
+  toggle.type = "button";
+  toggle.className = "tp-enabled-toggle";
+  toggle.dataset.on = node.is_enabled ? "1" : "0";
+  toggle.textContent = node.is_enabled ? "Enabled" : "Disabled";
+  toggle.addEventListener("click", () =>
+    callbacks?.onEnabledToggle?.(node, !node.is_enabled));
+  section.appendChild(toggle);
+
+  // Delete — confirm-gated destructive call (logic in _renderDeleteButton).
+  section.appendChild(_renderDeleteButton(node, doc, callbacks));
+
+  return section;
 }
 
 
