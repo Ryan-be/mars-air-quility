@@ -455,6 +455,9 @@ class TestPostState:
         bus = MagicMock()
         monkeypatch.setattr(app_state, "event_bus", bus)
         self._seed_one(v2_client)
+        # POST /api/effectors now also publishes device_created — reset so the
+        # assertion below only counts the state-endpoint event.
+        bus.reset_mock()
         _login(v2_client, "controller")
         v2_client.post("/api/effectors/1/state", json={"state": "on"})
         bus.publish.assert_called_once()
@@ -474,6 +477,9 @@ class TestPostState:
         bus = MagicMock()
         monkeypatch.setattr(app_state, "event_bus", bus)
         self._seed_one(v2_client)
+        # POST /api/effectors now also publishes device_created — reset so the
+        # assertion below only counts the state-endpoint event.
+        bus.reset_mock()
         _login(v2_client, "controller")
         v2_client.post("/api/effectors/1/state", json={"state": desired})
         bus.publish.assert_called_once()
