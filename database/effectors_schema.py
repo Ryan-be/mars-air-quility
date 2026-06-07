@@ -173,7 +173,16 @@ def _seed_existing_fan(cur):
     UI (``PATCH /api/effectors/<id>``) — the env var is not consulted
     again at runtime.
     """
-    ip = FAN_KASA_SMART_PLUG_IP  # module-level; monkeypatchable in tests
+    # Re-read from config at call-time so ``monkeypatch.setattr(_config,
+    # "get", fake_get)`` in tests takes effect.  Falls back to the
+    # module-level attribute (which is ``None`` unless config was available
+    # at import time) so the function is still safe in environments where
+    # config is unavailable at runtime too.
+    try:
+        from config import config as _cfg  # pylint: disable=import-outside-toplevel
+        ip = _cfg.get("FAN_KASA_SMART_PLUG_IP")
+    except Exception:  # pylint: disable=broad-except
+        ip = FAN_KASA_SMART_PLUG_IP
     if not ip:
         return
 
