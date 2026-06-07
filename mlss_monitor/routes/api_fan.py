@@ -26,7 +26,6 @@ from database.db_logger import (
     get_fan_settings, get_unit_rate, set_fan_enabled, update_fan_settings,
 )
 from mlss_monitor import state
-from mlss_monitor.effectors import runtime
 from mlss_monitor.rbac import require_role
 
 log = logging.getLogger(__name__)
@@ -72,7 +71,8 @@ def set_fan_mode():
 @api_fan_bp.route("/api/fan/status", methods=["GET"])
 def get_fan_status():
     try:
-        handle = runtime.get_active_hub_fan_handle()
+        from mlss_monitor.effectors import runtime as _eff_runtime  # local — avoid circular import at module load
+        handle = _eff_runtime.get_active_hub_fan_handle()
         if handle is None:
             return jsonify({
                 "error": "No active hub fan smart plug configured.",

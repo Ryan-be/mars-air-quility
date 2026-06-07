@@ -106,6 +106,9 @@ def test_evaluator_uses_runtime_get_handle(fresh_registry, monkeypatch):
     # evaluator actually resolves the live handle (idempotence skips
     # the resolve when current_state == desired).
     hot_tier = MagicMock()
+    # temperature_c=25 > temp_max=20 ensures desired_state != current_state ("off"),
+    # so the evaluator reaches runtime.get_handle rather than short-circuiting at
+    # the idempotence guard (would skip resolve if current_state == desired).
     hot_tier.snapshot.return_value = [{
         "temperature_c": 25.0, "humidity_pct": 50.0,
         "eco2_ppm": 400, "tvoc_ppb": 100,

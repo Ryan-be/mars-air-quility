@@ -13,6 +13,9 @@ than partial-mutating the live one. Mutating helpers
 (``add_or_replace`` / ``remove`` / ``disable``) write into the existing
 dict under the lock — single-key writes are also atomic under the GIL,
 so concurrent ``get_handle`` callers never observe a torn entry.
+``get_active_hub_fan_handle`` is also lock-free — it reads the cached
+``state.fan_smart_plug`` alias (kept current by
+``_recompute_legacy_fan_alias``) rather than querying the DB.
 
 The legacy alias ``state.fan_smart_plug`` is recomputed by
 ``_recompute_legacy_fan_alias`` after every mutation so legacy callers
@@ -117,27 +120,21 @@ def list_handles() -> dict[int, KasaSmartPlug]:
 
 
 def get_active_hub_fan_handle() -> Optional[KasaSmartPlug]:
-    """Lowest-id enabled hub-scoped fan's live handle, or ``None``.
+    """Return the live handle for the lowest-id enabled hub fan, or None.
 
-    Single point of resolution for the legacy ``/api/fan/*`` paths and
-    any other code that wants "the room fan" without caring which
-    smart_plugs row backs it. Equivalent to reading
-    ``state.fan_smart_plug`` after :func:`_recompute_legacy_fan_alias`
-    runs — but uses the live registry snapshot rather than the cached
-    alias, so it's robust to the alias being stale (which it shouldn't
-    be, but belt-and-braces).
+    Delegates to the ``state.fan_smart_plug`` alias which is kept
+    current by :func:`_recompute_legacy_fan_alias` after every registry
+    mutation.  This is a lock-free attribute read — no DB round-trip,
+    no lock acquisition.
+
+    Note: callers that need the canonical "room fan" should prefer this
+    function over reading ``state.fan_smart_plug`` directly so that the
+    resolution strategy (lowest-id, hub scope, fan type) stays in one
+    place and any future change (e.g. multi-hub routing) only needs a
+    single edit here.
     """
-    with _lock:
-        candidates = []
-        for row in store.list_smart_plugs():
-            if (row.get("scope") == "hub"
-                    and row.get("effector_type") == "fan"
-                    and row.get("is_enabled")):
-                candidates.append(row["id"])
-        candidates.sort()
-        if not candidates:
-            return None
-        return _handles.get(candidates[0])
+    from mlss_monitor import state as app_state  # local — avoid circular import
+    return app_state.fan_smart_plug  # type: ignore[return-value]
 
 
 def _recompute_legacy_fan_alias() -> None:
