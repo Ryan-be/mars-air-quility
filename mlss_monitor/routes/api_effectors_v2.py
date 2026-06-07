@@ -207,7 +207,25 @@ def patch_effector(plug_id: int):
                         "detail": str(exc)}), 400
     if not ok:
         return jsonify({"error": "no_change"}), 400
-    return jsonify(store.get_smart_plug(plug_id))
+    from mlss_monitor.effectors import runtime as _eff_runtime
+    from mlss_monitor.event_bus import EVENT_DEVICE_UPDATED, EVENT_DEVICE_STATUS_CHANGED
+    new_row = store.get_smart_plug(plug_id)
+    HANDLE_REBUILD_FIELDS = {"kasa_host", "protocol", "is_enabled"}
+    mutated_fields = set(body).intersection(HANDLE_REBUILD_FIELDS)
+    if mutated_fields:
+        _eff_runtime.refresh(plug_id)  # rebuilds if enabled, drops if disabled
+    if ("is_enabled" in mutated_fields
+            and bool(current.get("is_enabled")) != bool(new_row.get("is_enabled"))):
+        if state.event_bus is not None:
+            state.event_bus.publish(EVENT_DEVICE_STATUS_CHANGED, {
+                "id": plug_id,
+                "is_enabled": bool(new_row["is_enabled"]),
+                "row": new_row,
+            })
+    else:
+        if state.event_bus is not None:
+            state.event_bus.publish(EVENT_DEVICE_UPDATED, new_row)
+    return jsonify(new_row)
 
 
 @api_effectors_v2_bp.route("/api/effectors/<int:plug_id>", methods=["DELETE"])
