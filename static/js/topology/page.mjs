@@ -907,6 +907,55 @@ export async function boot({ fetchFn = fetch } = {}) {
         auto: status.auto === true,
       });
     },
+    onDeviceCreated: (data) => {
+      if (!data || data.id == null) return;
+      // Idempotency: skip if the node already exists in the store.
+      const existingId = `effector:${data.id}`;
+      if (store.nodes.find((n) => n.id === existingId)) return;
+      const node = effectorRowToNode(data);
+      if (!node) return;
+      store.nodes.push(node);
+      store.effectorById[node.id] = node;
+      store.positions = autoLayout(store.nodes);
+      mountGraph();
+      mountTopbar();
+    },
+    onDeviceUpdated: (data) => {
+      if (!data || data.id == null) return;
+      const nodeId = `effector:${data.id}`;
+      const node = effectorRowToNode(data);
+      if (!node) return;
+      const idx = store.nodes.findIndex((n) => n.id === nodeId);
+      if (idx >= 0) store.nodes[idx] = node;
+      store.effectorById[nodeId] = node;
+      mountGraph();
+      mountSidePanel();
+    },
+    onDeviceDeleted: (data) => {
+      if (!data || data.id == null) return;
+      const nodeId = `effector:${data.id}`;
+      store.nodes = store.nodes.filter((n) => n.id !== nodeId);
+      delete store.effectorById[nodeId];
+      delete store.positions[nodeId];
+      if (selectedNodeId === nodeId) selectedNodeId = null;
+      mountGraph();
+      mountTopbar();
+      mountSidePanel();
+    },
+    onDeviceStatusChanged: (data) => {
+      if (!data || data.id == null) return;
+      // The server payload is {id, is_enabled, row}; use the full row
+      // to rebuild the node so all fields stay in sync.
+      const row = data.row || data;
+      const node = effectorRowToNode({ ...row, id: data.id });
+      if (!node) return;
+      const nodeId = `effector:${data.id}`;
+      const idx = store.nodes.findIndex((n) => n.id === nodeId);
+      if (idx >= 0) store.nodes[idx] = node;
+      store.effectorById[nodeId] = node;
+      mountGraph();
+      mountSidePanel();
+    },
   });
 
   mountGraph();

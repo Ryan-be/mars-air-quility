@@ -277,3 +277,108 @@ test("boot: fan_status routes to the same re-render path as effector_state_chang
     "fan_status should drive the same re-render as effector_state_changed");
   dom.window.close();
 });
+
+
+test("boot: device_created splices the new effector into the store and mounts the card", async () => {
+  const dom = _newDom();
+  const instances = _captureEventSource();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    grows: [],
+    effectors: [],
+    layout: {},
+  }) });
+  // Emit device_created — the server sends the raw DB row
+  instances[instances.length - 1].dispatch("device_created", {
+    id: 99, label: "Fan #2", effector_type: "fan", scope: "hub",
+    kasa_host: "192.0.2.20", auto_mode: 1, is_enabled: 1,
+    current_state: "off",
+  });
+  const doc = dom.window.document;
+  const card = doc.querySelector('[data-node-id="effector:99"]');
+  assert.ok(card, "device_created should add the new effector node to the graph");
+  dom.window.close();
+});
+
+
+test("boot: device_updated re-renders the affected card with new label", async () => {
+  const dom = _newDom();
+  const instances = _captureEventSource();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    grows: [],
+    effectors: [{
+      id: "effector:1", kind: "effector", parent: "hub",
+      label: "Old Label", effector_type: "fan",
+      mode: "auto", current_state: "off", is_enabled: 1,
+    }],
+    layout: {},
+  }) });
+  // Emit device_updated — the server sends the updated DB row
+  instances[instances.length - 1].dispatch("device_updated", {
+    id: 1, label: "New Label", effector_type: "fan", scope: "hub",
+    kasa_host: "192.0.2.10", auto_mode: 1, is_enabled: 1,
+    current_state: "off",
+  });
+  const doc = dom.window.document;
+  const card = doc.querySelector('[data-node-id="effector:1"]');
+  assert.ok(card, "card should still exist after device_updated");
+  assert.ok(
+    card.textContent.includes("New Label"),
+    `card should show updated label; got: ${card.textContent}`,
+  );
+  dom.window.close();
+});
+
+
+test("boot: device_deleted removes the node from the graph", async () => {
+  const dom = _newDom();
+  const instances = _captureEventSource();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    grows: [],
+    effectors: [{
+      id: "effector:1", kind: "effector", parent: "hub",
+      label: "Fan", effector_type: "fan",
+      mode: "auto", current_state: "off", is_enabled: 1,
+    }],
+    layout: {},
+  }) });
+  const doc = dom.window.document;
+  assert.ok(doc.querySelector('[data-node-id="effector:1"]'), "card should exist before delete");
+  // Emit device_deleted — server sends {id: <numeric>}
+  instances[instances.length - 1].dispatch("device_deleted", { id: 1 });
+  const cardAfter = doc.querySelector('[data-node-id="effector:1"]');
+  assert.equal(cardAfter, null, "device_deleted should remove the effector node from the graph");
+  dom.window.close();
+});
+
+
+test("boot: device_status_changed re-renders the card (graph not crashed, node still present)", async () => {
+  const dom = _newDom();
+  const instances = _captureEventSource();
+  await boot({ fetchFn: _mockFetch({
+    hub: { id: "hub", kind: "hub", label: "Hub", sensors: {} },
+    grows: [],
+    effectors: [{
+      id: "effector:1", kind: "effector", parent: "hub",
+      label: "Fan", effector_type: "fan",
+      mode: "auto", current_state: "off", is_enabled: 1,
+    }],
+    layout: {},
+  }) });
+  // Emit device_status_changed — server sends {id, is_enabled, row}
+  instances[instances.length - 1].dispatch("device_status_changed", {
+    id: 1,
+    is_enabled: false,
+    row: {
+      id: 1, label: "Fan", effector_type: "fan", scope: "hub",
+      kasa_host: "192.0.2.10", auto_mode: 1, is_enabled: 0,
+      current_state: "off",
+    },
+  });
+  const doc = dom.window.document;
+  const card = doc.querySelector('[data-node-id="effector:1"]');
+  assert.ok(card, "device_status_changed should re-render (not remove) the node");
+  dom.window.close();
+});
