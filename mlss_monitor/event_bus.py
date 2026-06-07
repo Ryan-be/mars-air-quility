@@ -71,3 +71,16 @@ class EventBus:
         if event_type is not None:
             events = [e for e in events if e["event"] == event_type]
         return events
+
+
+# ─── Effector lifecycle events ─────────────────────────────────────
+# Used by api_effectors_v2 to broadcast CRUD operations so the
+# topology UI can update without re-fetching /api/topology.
+EVENT_DEVICE_CREATED        = "device_created"
+EVENT_DEVICE_UPDATED        = "device_updated"
+EVENT_DEVICE_DELETED        = "device_deleted"
+EVENT_DEVICE_STATUS_CHANGED = "device_status_changed"
+
+# Reserved for on/off/auto MODE transitions only (not used for enable
+# or connectivity changes). Already used by api_effectors_v2.apply_state.
+EVENT_EFFECTOR_STATE_CHANGED = "effector_state_changed"

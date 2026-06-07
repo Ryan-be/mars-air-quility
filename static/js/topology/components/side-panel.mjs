@@ -36,6 +36,7 @@
 
 import { renderModeBar } from "./mode-bar.mjs";
 import { renderSparkline } from "./sparkline.mjs";
+import { updateEffector } from "../api.mjs";
 
 
 /** Humanise an ISO timestamp into "Xs ago" / "Xm ago" / "Xh ago" copy.
@@ -175,6 +176,7 @@ export function renderSidePanel({
   doc = document,
   isAdmin = false,
   callbacks = {},
+  fetchFn = fetch,
 } = {}) {
   const aside = doc.createElement("aside");
   aside.className = "tp-sidepanel";
@@ -199,7 +201,7 @@ export function renderSidePanel({
   aside.appendChild(body);
 
   if (node.kind === "effector") {
-    _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks);
+    _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks, fetchFn);
   } else if (node.kind === "grow") {
     _renderGrowBody(body, node, allNodes, doc, callbacks);
   } else if (node.kind === "hub") {
@@ -213,7 +215,7 @@ export function renderSidePanel({
 // ─── Effector variant (Tasks 8.2 + 8.3 + 8.4) ───────────────────────────
 
 
-function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
+function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks, fetchFn = fetch) {
   // Mode section — segmented AUTO/ON/OFF mirroring the on-card bar, but
   // sized larger per the prototype's "bigseg" (38px tall in the design).
   // The `.tp-sect-mode` class on the section + the bar's existing
@@ -270,6 +272,32 @@ function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
   slider.addEventListener("input", () => {
     readout.textContent = `${slider.value}%`;
   });
+
+  // `change` fires only when the user releases the thumb — the right
+  // event for a "committed" write to avoid a PATCH-per-pixel flood.
+  // Only wire this when the slider is interactive (admin + not forced off).
+  if (isAdmin && !slider.disabled) {
+    // Track the last successfully-saved value so we can revert on error.
+    // Initialised from the slider's starting position, updated on each
+    // successful PATCH.
+    let savedValue = slider.value;
+    slider.addEventListener("change", () => {
+      const targetPower = Number(slider.value);
+      const revertTo = savedValue;
+      const effectorNumericId = Number((node.id || "").split(":")[1]);
+      readout.textContent = "Saving…";
+      updateEffector(effectorNumericId, { target_power: targetPower }, fetchFn)
+        .then(() => {
+          savedValue = slider.value;
+          readout.textContent = `${targetPower}%`;
+        })
+        .catch(() => {
+          slider.value = revertTo;
+          readout.textContent = "Save failed";
+        });
+    });
+  }
+
   row.appendChild(readout);
   powerSect.appendChild(row);
 
@@ -305,11 +333,12 @@ function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
   // Schedule grid — Task 8.4 (render-only with v2 marker).
   body.appendChild(_renderScheduleGrid(node, doc));
 
-  // Danger zone — admin-only Delete effector button at the bottom.
-  // Confirmation dialog gates the destructive call so a stray click
-  // doesn't drop a configured plug.
+  // Admin actions — Edit / Reconnect / Enabled toggle / Delete.
+  // Gated behind isAdmin so read-only viewers never see the mutating
+  // controls. The Reconnect button only appears for kasa-protocol nodes
+  // because tasmota devices don't use a persistent TCP handle.
   if (isAdmin) {
-    body.appendChild(_renderDeleteAdmin(node, doc, callbacks));
+    body.appendChild(_renderAdminActions(node, doc, callbacks));
   }
 }
 
@@ -443,6 +472,110 @@ function _renderDeleteAdmin(node, doc, callbacks) {
   });
   sect.appendChild(btn);
   return sect;
+}
+
+
+/**
+ * Extract just the delete button (no section wrapper) so it can be
+ * composed into the broader _renderAdminActions section alongside the
+ * Edit / Reconnect / Enabled controls.
+ *
+ * The confirm-gate is preserved verbatim: a stray click never fires
+ * onDelete without a window.confirm() approval.
+ */
+function _renderDeleteButton(node, doc, callbacks) {
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.className = "tp-delete-effector-btn";
+  btn.dataset.testid = "tp-delete-effector";
+  btn.textContent = "Delete effector";
+  btn.addEventListener("click", () => {
+    const win = doc.defaultView || globalThis;
+    const confirmFn = (win && typeof win.confirm === "function")
+      ? win.confirm
+      : globalThis.confirm;
+    const msg = `Delete "${node.label || node.id}"?\n\n` +
+      "This removes the smart_plugs row + clears its persisted layout. " +
+      "The physical plug isn't touched.";
+    const ok = typeof confirmFn === "function" ? confirmFn(msg) : false;
+    if (!ok) return;
+    if (typeof callbacks.onDelete === "function") {
+      callbacks.onDelete(node.id);
+    }
+  });
+  return btn;
+}
+
+
+/**
+ * Render the admin-only controls block: Edit / Reconnect (kasa only) /
+ * Enabled toggle / Delete.
+ *
+ * Replaces the old single-button _renderDeleteAdmin section so that the
+ * whole admin surface lives in one coherent `.tp-sp-admin` section.
+ */
+function _renderAdminActions(node, doc, callbacks) {
+  const section = doc.createElement("section");
+  section.className = "tp-sp-admin tp-sect";
+
+  // Section heading — matches the rest of the panel's micro-label vocabulary.
+  const heading = doc.createElement("div");
+  heading.className = "tp-sect-h";
+  heading.textContent = "Admin";
+  section.appendChild(heading);
+
+  // ── Action buttons row (Edit + Reconnect) ─────────────────────────────
+  // Rendered as a flex row so the two ghost buttons sit side-by-side.
+  // Reconnect is kasa-only (tasmota is stateless HTTP — no persistent
+  // handle to rebuild).
+  const actionRow = doc.createElement("div");
+  actionRow.className = "tp-sp-action-row";
+
+  const edit = doc.createElement("button");
+  edit.type = "button";
+  edit.dataset.action = "edit-effector";
+  edit.className = "tp-sp-action-btn";
+  edit.textContent = "Edit";
+  edit.addEventListener("click", () => callbacks?.onEdit?.(node));
+  actionRow.appendChild(edit);
+
+  if (node.protocol === "kasa") {
+    const recon = doc.createElement("button");
+    recon.type = "button";
+    recon.dataset.action = "reconnect-effector";
+    recon.className = "tp-sp-action-btn";
+    recon.textContent = "Reconnect";
+    recon.addEventListener("click", () => callbacks?.onReconnect?.(node));
+    actionRow.appendChild(recon);
+  }
+
+  section.appendChild(actionRow);
+
+  // ── Enabled / Disabled status chip ────────────────────────────────────
+  // Full-width toggle pill. data-on="1" → green (nominal) styling;
+  // data-on="0" → muted grey. Using status colour tokens so the chip
+  // reads as a live status indicator, not just a button.
+  const toggle = doc.createElement("button");
+  toggle.type = "button";
+  toggle.className = "tp-enabled-chip";
+  toggle.dataset.on = node.is_enabled ? "1" : "0";
+  toggle.textContent = node.is_enabled ? "● Enabled" : "○ Disabled";
+  toggle.title = node.is_enabled
+    ? "Click to disable this effector"
+    : "Click to enable this effector";
+  toggle.addEventListener("click", () =>
+    callbacks?.onEnabledToggle?.(node, !node.is_enabled));
+  section.appendChild(toggle);
+
+  // ── Danger zone (Delete) ─────────────────────────────────────────────
+  // Separated by a border-top so the destructive action is visually
+  // isolated from the everyday Edit / Reconnect / Enabled controls.
+  const dangerZone = doc.createElement("div");
+  dangerZone.className = "tp-danger-zone";
+  dangerZone.appendChild(_renderDeleteButton(node, doc, callbacks));
+  section.appendChild(dangerZone);
+
+  return section;
 }
 
 

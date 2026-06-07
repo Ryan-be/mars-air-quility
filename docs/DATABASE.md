@@ -395,6 +395,46 @@ Indexes:
 - `idx_grow_timelapse_status(status, requested_at)` — worker pickup
 - `idx_grow_timelapse_unit(unit_id, requested_at DESC)` — per-unit listing
 
+### Effector tables
+
+Defined in [`database/effectors_schema.py`](../database/effectors_schema.py).
+These tables were introduced with the Topology / Dynamic Effector Config
+feature and store smart-plug configuration and canvas layout.
+
+| Table | Purpose | Retention |
+|---|---|---|
+| `smart_plugs` | One row per managed smart plug (Kasa or Tasmota). Holds the full device config: label, type, scope, host, protocol, enabled flag, auto-mode flag, rules JSON, current state. The **canonical source of truth** for effector configuration. | Permanent config. Rows survive service restarts. |
+| `node_layout` | Persisted canvas positions `(x, y)` for hub, grow-unit, and effector nodes in the topology UI. | Permanent config. Cleared by "Reset layout". |
+
+#### Runtime registry (`mlss_monitor/effectors/runtime.py`)
+
+The `smart_plugs` table is the canonical source of truth for effector
+configuration. A runtime registry module in `mlss_monitor/effectors/runtime.py`
+holds the live `KasaSmartPlug` handles keyed by row id; every API mutation
+(POST/PATCH/DELETE/reconnect on `/api/effectors`) updates both the DB row
+AND the runtime registry in the same handler, so the evaluator sees the
+new state on its next tick without a service restart.
+
+The legacy `state.smart_plugs` dict is kept as a read-only mirror for
+backwards-compatibility with code that hasn't migrated to
+`runtime.get_handle()`. New code should always go through the runtime
+module.
+
+The `MLSS_FAN_KASA_SMART_PLUG_IP` environment variable is one-time
+bootstrap only: it seeds the first hub fan row on a brand-new install,
+then is ignored on subsequent boots. Operators manage fans through the
+topology UI's Edit / Reconnect / Enable / Delete controls (or directly via
+`PATCH /api/effectors/<id>`).
+
+SSE lifecycle events published by the API:
+
+| Event | Trigger |
+|---|---|
+| `device_created` | `POST /api/effectors` succeeds |
+| `device_updated` | `PATCH /api/effectors/<id>` succeeds (non-enable-toggle fields) |
+| `device_status_changed` | `PATCH /api/effectors/<id>` toggles `is_enabled` |
+| `device_deleted` | `DELETE /api/effectors/<id>` succeeds |
+
 ### JSON storage
 
 Three columns intentionally store JSON in TEXT. Each is justified — see

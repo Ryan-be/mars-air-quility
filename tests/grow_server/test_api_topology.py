@@ -276,3 +276,37 @@ def test_topology_inactive_grow_units_excluded(topo_client):
     grows = body["grows"]
     assert len(grows) == 1
     assert grows[0]["id"] == "grow:1"
+
+
+def test_topology_effector_node_includes_target_power(topo_client):
+    """``GET /api/topology`` returns ``target_power`` in each effector node.
+
+    The field is ``None`` on fresh rows; once the admin PATCHes a value
+    via ``PATCH /api/effectors/<id>`` the topology endpoint reflects it.
+    """
+    client, _ = topo_client
+    _login(client, "admin")
+    # Create a fan then set target_power = 80.
+    new = client.post("/api/effectors", json={
+        "label": "Room fan", "effector_type": "fan", "scope": "hub",
+        "kasa_host": "192.0.2.70",
+    }).get_json()
+    plug_id = new["id"]
+    # Fresh row: target_power should be None / absent-but-handled.
+    body_before = client.get("/api/topology").get_json()
+    fan_before = next(
+        e for e in body_before["effectors"]
+        if e["id"] == f"effector:{plug_id}"
+    )
+    assert "target_power" in fan_before, (
+        "topology node must include 'target_power' key"
+    )
+    assert fan_before["target_power"] is None
+    # PATCH a value and confirm topology reflects it.
+    client.patch(f"/api/effectors/{plug_id}", json={"target_power": 80})
+    body_after = client.get("/api/topology").get_json()
+    fan_after = next(
+        e for e in body_after["effectors"]
+        if e["id"] == f"effector:{plug_id}"
+    )
+    assert fan_after["target_power"] == 80

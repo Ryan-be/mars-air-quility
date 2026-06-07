@@ -1431,13 +1431,84 @@
     line-height: 1.5;
 }
 
+/* Admin section — tp-sp-admin extends tp-sect with its own children. */
+.tp-sp-admin {
+    gap: 10px;
+}
+
+/* Action buttons row — Edit + Reconnect side by side with equal widths. */
+.tp-sp-action-row {
+    display: flex;
+    gap: 8px;
+}
+
+/* Ghost action buttons (Edit / Reconnect) — AstroUX muted interactive. */
+.tp-sp-action-btn {
+    flex: 1 1 0;
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.tp-sp-action-btn:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
+    border-color: var(--color-interactive-default, #4dacff);
+}
+
+/* Enabled/Disabled status chip — full-width toggle with live status colour.
+   data-on="1" → nominal green (device is active).
+   data-on="0" → muted grey (device is inactive / paused). */
+.tp-enabled-chip {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: left;
+    letter-spacing: .02em;
+    border: 1px solid transparent;
+    transition: background .15s, border-color .15s;
+}
+
+.tp-enabled-chip[data-on="1"] {
+    background: rgba(86, 240, 0, 0.08);
+    border-color: var(--color-status-normal, #56f000);
+    color: var(--color-status-normal, #56f000);
+}
+
+.tp-enabled-chip[data-on="1"]:hover {
+    background: rgba(86, 240, 0, 0.16);
+}
+
+.tp-enabled-chip[data-on="0"] {
+    background: transparent;
+    border-color: var(--color-text-secondary, #b0bec5);
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-enabled-chip[data-on="0"]:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
+}
+
 /* Danger zone — Delete effector button on the bottom of the effector
    panel. The button uses a critical-red colour so the operator visually
    distinguishes it from the other buttons in the panel. */
 .tp-danger-zone {
     border-top: 1px solid var(--color-background-surface-hover, #172635);
     padding-top: 14px;
-    margin-top: 10px;
+    margin-top: 4px;
 }
 
 .tp-delete-effector-btn {
@@ -1450,10 +1521,177 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    font-family: inherit;
 }
 
 .tp-delete-effector-btn:hover {
     background: rgba(255, 59, 59, 0.1);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Edit-effector inline panel form (tp-ef-*)
+   ───────────────────────────────────────────────────────────────────────
+   The edit form renders inside the sidebar as a first-class panel view
+   (renderEditEffectorPanel).  No modal backdrop, no canvas overlay —
+   the sidebar IS the edit surface, consistent with AstroUX.
+
+   Inputs/selects match the app's dark-surface token vocabulary so the
+   form reads as part of the panel, not a browser-default form grafted in.
+   ═════════════════════════════════════════════════════════════════════ */
+
+/* Form root — flex column filling the sidebar body. */
+.tp-ef-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+}
+
+/* Scrollable field area. */
+.tp-ef-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    padding: 4px 0 12px;
+}
+
+/* Single field row: label on top, control below. */
+.tp-ef-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* Label — same uppercase micro-label as .tp-sect-h. */
+.tp-ef-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--color-text-secondary, #b0bec5);
+    font-weight: 600;
+}
+
+/* Text inputs. */
+.tp-ef-input {
+    width: 100%;
+    padding: 7px 10px;
+    background: var(--color-background-surface-hover, #172635);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    color: var(--color-text-primary, #ffffff);
+    font-size: 13px;
+    font-family: inherit;
+    box-sizing: border-box;
+    outline: none;
+}
+
+.tp-ef-input:focus {
+    border-color: var(--color-interactive-default, #4dacff);
+}
+
+/* Select dropdowns — same surface as inputs. */
+.tp-ef-select {
+    width: 100%;
+    padding: 7px 10px;
+    background: var(--color-background-surface-hover, #172635);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    color: var(--color-text-primary, #ffffff);
+    font-size: 13px;
+    font-family: inherit;
+    box-sizing: border-box;
+    outline: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23b0bec5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    padding-right: 28px;
+}
+
+.tp-ef-select:focus {
+    border-color: var(--color-interactive-default, #4dacff);
+}
+
+/* Radio button group — horizontal pill row. */
+.tp-ef-radio-group {
+    display: flex;
+    gap: 16px;
+}
+
+.tp-ef-radio-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--color-text-primary, #ffffff);
+    cursor: pointer;
+}
+
+/* Checkbox — inline with the label. */
+.tp-ef-checkbox {
+    accent-color: var(--color-interactive-default, #4dacff);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+}
+
+/* Inline field error. */
+.tp-modal-field-error {
+    font-size: 11px;
+    color: var(--color-status-critical, #ff3b3b);
+    margin-top: 2px;
+}
+
+/* Foot — Save + Cancel + optional Reconnect + danger zone. */
+.tp-ef-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-background-surface-hover, #172635);
+    margin-top: 8px;
+}
+
+/* Primary action button (Save / Add effector). */
+.tp-ef-btn-primary {
+    width: 100%;
+    padding: 10px 14px;
+    background: var(--color-interactive-default, #4dacff);
+    color: var(--color-background-base-default, #101923);
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.tp-ef-btn-primary:hover {
+    background: var(--color-interactive-hover, #6fbbff);
+}
+
+.tp-ef-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Ghost buttons (Cancel, Reconnect). */
+.tp-ef-btn-ghost {
+    width: 100%;
+    padding: 8px 14px;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.tp-ef-btn-ghost:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════

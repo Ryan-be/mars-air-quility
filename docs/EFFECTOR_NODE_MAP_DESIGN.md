@@ -112,3 +112,58 @@ across 12 phases per the plan at
 [`superpowers/plans/2026-05-22-mlss-topology.md`](superpowers/plans/2026-05-22-mlss-topology.md).
 The shipped capabilities are summarised in the
 [Shipped section of the roadmap](Bugs_Improvements_and_Roadmap.md#-shipped-mlss-topology--panzoom-node-map-at-controls-2026-05-22).
+
+---
+
+## Dynamic Configuration
+
+**Shipped on 2026-06-07** on branch `feature/dynamic-effector-config`.
+
+Operators can now add, edit, reconnect, enable/disable, and delete
+effectors live from the topology UI — no service restart required.
+
+### Side-panel admin controls
+
+When an admin user selects an effector node, the side-panel exposes four
+admin-only controls below the mode switcher:
+
+| Control | Action |
+|---|---|
+| **Edit** | Opens the edit-effector modal (see below). |
+| **Reconnect** | Rebuilds the in-memory `KasaSmartPlug` handle without changing the DB row. Useful after a network hiccup. Kasa-protocol effectors only. |
+| **Enabled / Disabled** | Toggles `is_enabled` via `PATCH /api/effectors/<id>`. Disabling immediately drops the runtime handle so the evaluator stops contacting the device. |
+| **Delete effector** | Confirms, then calls `DELETE /api/effectors/<id>`. Removes the DB row and the runtime handle; the physical plug is not touched. |
+
+### Edit-effector modal (`edit-effector-modal.mjs`)
+
+A slide-over modal with form fields for all mutable `smart_plugs` columns:
+`label`, `effector_type`, `scope`, `grow_unit_id` (shown only when
+`scope = grow_unit`), `kasa_host`, `protocol`, `is_enabled`, `auto_mode`.
+
+Save calls `PATCH /api/effectors/<id>` and closes on HTTP 200. On a 4xx
+response the modal stays open and shows per-field inline errors if the
+server returns a `fields` map (e.g. `{"kasa_host": "duplicate host"}`).
+
+The same modal component is reused for **Create** (POST), accessed from a
+future "Add effector" button in the toolbar.
+
+### SSE lifecycle events
+
+Every mutation publishes an SSE event so the page can re-render the
+affected node without polling:
+
+| Event | Payload | Trigger |
+|---|---|---|
+| `device_created` | Full `smart_plugs` row | `POST /api/effectors` succeeds |
+| `device_updated` | Full `smart_plugs` row | `PATCH` (non-enable-toggle fields) |
+| `device_status_changed` | `{id, is_enabled, row}` | `PATCH` toggles `is_enabled` |
+| `device_deleted` | `{id}` | `DELETE /api/effectors/<id>` succeeds |
+
+### DB ↔ runtime consistency guarantee
+
+`smart_plugs` is the canonical source of truth. `mlss_monitor/effectors/runtime.py`
+holds the live `KasaSmartPlug` handles; every API mutation updates both in
+the same Flask request handler. The evaluator reads handles via
+`runtime.get_handle(id)` so it picks up changes on its next tick without
+any restart. See [DATABASE.md — Effector tables](DATABASE.md#effector-tables)
+for the full schema and runtime-registry documentation.

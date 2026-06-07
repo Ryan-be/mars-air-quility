@@ -71,14 +71,20 @@ def set_fan_mode():
 @api_fan_bp.route("/api/fan/status", methods=["GET"])
 def get_fan_status():
     try:
+        from mlss_monitor.effectors import runtime as _eff_runtime  # local — avoid circular import at module load
+        handle = _eff_runtime.get_active_hub_fan_handle()
+        if handle is None:
+            return jsonify({
+                "error": "No active hub fan smart plug configured.",
+            }), 503
         try:
             update_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.plug.update(), state.thread_loop
+                handle.plug.update(), state.thread_loop
             )
             update_task.result(timeout=5)
 
             state_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.get_state(), state.thread_loop
+                handle.get_state(), state.thread_loop
             )
             plug_state = state_task.result(timeout=5)
         except Exception as plug_exc:
@@ -96,7 +102,7 @@ def get_fan_status():
 
         try:
             power_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.get_power(), state.thread_loop
+                handle.get_power(), state.thread_loop
             )
             plug_state.update(power_task.result(timeout=5))
         except Exception as exc:

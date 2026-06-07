@@ -904,3 +904,254 @@ test("boot: clicking close × on an open panel re-hides it", async () => {
   assert.ok(host.classList.contains("hidden"),
     "host regains 'hidden' class after close — panel slides back off");
 });
+
+
+// ─── Task 13 — admin actions section ──────────────────────────────────────
+
+test("effector panel admin: Edit button rendered when isAdmin=true", () => {
+  const dom = _newDom();
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const editBtn = el.querySelector("[data-action='edit-effector']");
+  assert.ok(editBtn, "admin section has an Edit button");
+  assert.match(editBtn.textContent.toLowerCase(), /edit/);
+});
+
+
+test("effector panel admin: Edit button absent when isAdmin=false", () => {
+  const dom = _newDom();
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: false, callbacks: {},
+  });
+  assert.equal(
+    el.querySelector("[data-action='edit-effector']"), null,
+    "non-admin must not see Edit button",
+  );
+});
+
+
+test("effector panel admin: Reconnect button rendered only for kasa protocol", () => {
+  const dom = _newDom();
+  const kasaNode = { ...sampleEffector, protocol: "kasa" };
+  const kasaEl = renderSidePanel({
+    node: kasaNode, allNodes: [sampleHub, kasaNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  assert.ok(
+    kasaEl.querySelector("[data-action='reconnect-effector']"),
+    "kasa node shows Reconnect button",
+  );
+
+  const tasmotaNode = { ...sampleEffector, protocol: "tasmota" };
+  const tasmotaEl = renderSidePanel({
+    node: tasmotaNode, allNodes: [sampleHub, tasmotaNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  assert.equal(
+    tasmotaEl.querySelector("[data-action='reconnect-effector']"), null,
+    "tasmota node must NOT show Reconnect button",
+  );
+});
+
+
+test("effector panel admin: Enabled toggle reflects is_enabled state", () => {
+  const dom = _newDom();
+  // sampleEffector.is_enabled = 1 → data-on="1", text "Enabled"
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const toggle = el.querySelector(".tp-enabled-chip");
+  assert.ok(toggle, "Enabled toggle rendered");
+  assert.equal(toggle.dataset.on, "1", "data-on='1' when is_enabled=1");
+  assert.match(toggle.textContent.toLowerCase(), /enabled/);
+
+  // Disabled node → data-on="0", text "Disabled"
+  const disabledNode = { ...sampleEffector, is_enabled: 0 };
+  const el2 = renderSidePanel({
+    node: disabledNode, allNodes: [sampleHub, disabledNode],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+  });
+  const toggle2 = el2.querySelector(".tp-enabled-chip");
+  assert.equal(toggle2.dataset.on, "0", "data-on='0' when is_enabled=0");
+  assert.match(toggle2.textContent.toLowerCase(), /disabled/);
+});
+
+
+test("effector panel admin: clicking Edit fires onEdit(node)", () => {
+  const dom = _newDom();
+  const calls = [];
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onEdit: (n) => calls.push(n) },
+  });
+  el.querySelector("[data-action='edit-effector']")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, sampleEffector.id);
+});
+
+
+test("effector panel admin: clicking Reconnect fires onReconnect(node)", () => {
+  const dom = _newDom();
+  const calls = [];
+  const kasaNode = { ...sampleEffector, protocol: "kasa" };
+  const el = renderSidePanel({
+    node: kasaNode, allNodes: [sampleHub, kasaNode],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onReconnect: (n) => calls.push(n) },
+  });
+  el.querySelector("[data-action='reconnect-effector']")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, kasaNode.id);
+});
+
+
+test("effector panel admin: toggling Enabled fires onEnabledToggle(node, newValue)", () => {
+  const dom = _newDom();
+  const calls = [];
+  // sampleEffector.is_enabled = 1 → clicking toggle passes !1 = false
+  const el = renderSidePanel({
+    node: sampleEffector, allNodes: [sampleHub, sampleEffector],
+    doc: dom.window.document, isAdmin: true,
+    callbacks: { onEnabledToggle: (n, v) => calls.push({ id: n.id, v }) },
+  });
+  el.querySelector(".tp-enabled-chip")
+    .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, sampleEffector.id);
+  assert.equal(calls[0].v, false, "flipped from is_enabled=1 → false");
+});
+
+
+// ─── Power slider → PATCH target_power (topology backlog item 3) ──────────
+
+
+test("power slider: change event fires PATCH with {target_power}", async () => {
+  // Arrange a node with current_state="on" so the slider is not disabled
+  // (disabled only when mode==="off" or current_state==="off").
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: null,
+  };
+
+  const patchCalls = [];
+  function fakeFetch(url, opts) {
+    patchCalls.push({ url, body: JSON.parse(opts.body) });
+    return Promise.resolve({ ok: true, status: 200,
+      async json() { return { target_power: 75 }; } });
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  assert.ok(slider, "slider present");
+  slider.value = "75";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // The change handler is async; wait one microtask tick.
+  await Promise.resolve();
+
+  assert.equal(patchCalls.length, 1, "exactly one PATCH was made");
+  assert.match(patchCalls[0].url, /\/api\/effectors\/7$/,
+    "PATCH targets the numeric effector id");
+  assert.deepEqual(patchCalls[0].body, { target_power: 75 },
+    "body carries target_power as a number");
+});
+
+
+test("power slider: readout shows 'Saving...' during call and '75%' after success", async () => {
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: null,
+  };
+
+  let resolveCall;
+  const pending = new Promise((res) => { resolveCall = res; });
+  function fakeFetch() {
+    return pending.then(() => ({
+      ok: true, status: 200,
+      async json() { return { target_power: 75 }; },
+    }));
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  const readout = el.querySelector(".tp-slider-value");
+  slider.value = "75";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // Immediately after dispatch the readout should say "Saving…"
+  await Promise.resolve();
+  assert.match(readout.textContent, /saving/i,
+    "readout shows 'Saving...' while the PATCH is in flight");
+
+  // Resolve the fetch — readout should now say "75%".
+  resolveCall();
+  // Multiple ticks needed: the promise chain in updateEffector runs
+  // r.json() then our .then(), then the slider handler's .then().
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(readout.textContent, "75%",
+    "readout restored to '75%' after successful save");
+});
+
+
+test("power slider: on PATCH failure slider reverts and readout shows 'Save failed'", async () => {
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: 50,
+  };
+
+  function fakeFetch() {
+    return Promise.resolve({ ok: false, status: 500,
+      async json() { return {}; } });
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  const readout = el.querySelector(".tp-slider-value");
+
+  // Capture the value before the change.
+  const valueBefore = slider.value;
+  slider.value = "80";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // Wait for the rejected promise chain to settle (multiple microtask ticks).
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+
+  assert.equal(slider.value, valueBefore,
+    "slider reverted to its prior value after a failed PATCH");
+  assert.match(readout.textContent, /save failed/i,
+    "readout shows 'Save failed' after error");
+});

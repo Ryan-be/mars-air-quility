@@ -46,6 +46,7 @@ _COLUMNS = (
     "kasa_host", "protocol", "is_enabled", "auto_mode",
     "rules_json", "layout_json", "current_state",
     "current_state_at", "last_evaluation_json",
+    "target_power",
     "created_at", "updated_at",
 )
 
@@ -166,7 +167,7 @@ def create_smart_plug(  # pylint: disable=too-many-arguments
 _UPDATABLE_COLUMNS = frozenset({
     "label", "effector_type", "scope", "grow_unit_id",
     "kasa_host", "protocol", "is_enabled", "auto_mode",
-    "current_state",
+    "current_state", "target_power",
 })
 
 

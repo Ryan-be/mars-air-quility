@@ -455,6 +455,9 @@ class TestPostState:
         bus = MagicMock()
         monkeypatch.setattr(app_state, "event_bus", bus)
         self._seed_one(v2_client)
+        # POST /api/effectors now also publishes device_created — reset so the
+        # assertion below only counts the state-endpoint event.
+        bus.reset_mock()
         _login(v2_client, "controller")
         v2_client.post("/api/effectors/1/state", json={"state": "on"})
         bus.publish.assert_called_once()
@@ -474,6 +477,9 @@ class TestPostState:
         bus = MagicMock()
         monkeypatch.setattr(app_state, "event_bus", bus)
         self._seed_one(v2_client)
+        # POST /api/effectors now also publishes device_created — reset so the
+        # assertion below only counts the state-endpoint event.
+        bus.reset_mock()
         _login(v2_client, "controller")
         v2_client.post("/api/effectors/1/state", json={"state": desired})
         bus.publish.assert_called_once()
@@ -650,3 +656,99 @@ class TestLegacyEffectorShim:
         # Per the user instructions: Deprecation: true on the shimmed
         # response so any external consumer notices it's on borrowed time.
         assert r.headers.get("Deprecation") == "true"
+
+
+# ── PATCH target_power ─────────────────────────────────────────────────────
+
+
+class TestPatchTargetPower:
+    """PATCH /api/effectors/<id> with target_power stores 0–100 and
+    rejects out-of-range values."""
+
+    def _seed(self, client) -> int:
+        """Create one hub-scoped fan and return its id."""
+        _login(client, "admin")
+        r = client.post("/api/effectors", json={
+            "label": "Fan", "effector_type": "fan",
+            "scope": "hub", "kasa_host": "192.0.2.30",
+        })
+        return r.get_json()["id"]
+
+    def test_patch_target_power_stores_value(self, v2_client):
+        """PATCH {target_power: 75} returns 200 and persists 75 in the row."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": 75},
+        )
+        assert r.status_code == 200
+        body = r.get_json()
+        assert body["target_power"] == 75
+        # Confirm the DB row too (re-fetching via GET).
+        row = v2_client.get(f"/api/effectors/{plug_id}").get_json()
+        assert row["target_power"] == 75
+
+    def test_patch_target_power_zero(self, v2_client):
+        """target_power=0 is a valid edge (fully dimmed)."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": 0},
+        )
+        assert r.status_code == 200
+        assert r.get_json()["target_power"] == 0
+
+    def test_patch_target_power_hundred(self, v2_client):
+        """target_power=100 is a valid edge (fully on)."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": 100},
+        )
+        assert r.status_code == 200
+        assert r.get_json()["target_power"] == 100
+
+    def test_patch_target_power_null_clears(self, v2_client):
+        """PATCH {target_power: null} clears the stored value."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        v2_client.patch(f"/api/effectors/{plug_id}", json={"target_power": 50})
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": None},
+        )
+        assert r.status_code == 200
+        assert r.get_json()["target_power"] is None
+
+    def test_patch_target_power_above_100_returns_400(self, v2_client):
+        """target_power > 100 must be rejected with 400."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": 101},
+        )
+        assert r.status_code == 400
+
+    def test_patch_target_power_negative_returns_400(self, v2_client):
+        """target_power < 0 must be rejected with 400."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": -1},
+        )
+        assert r.status_code == 400
+
+    def test_patch_target_power_float_returns_400(self, v2_client):
+        """target_power must be an integer; a float is rejected."""
+        plug_id = self._seed(v2_client)
+        _login(v2_client, "admin")
+        r = v2_client.patch(
+            f"/api/effectors/{plug_id}",
+            json={"target_power": 75.5},
+        )
+        assert r.status_code == 400

@@ -555,11 +555,16 @@ def _collect_health() -> dict:
     except Exception:
         status["uptime"] = "Unknown"
     try:
-        future = asyncio.run_coroutine_threadsafe(
-            state.fan_smart_plug.plug.update(), thread_loop
-        )
-        future.result(timeout=3)
-        status["smart_plug"] = "OK"
+        from mlss_monitor.effectors import runtime as _eff_runtime
+        _fan = _eff_runtime.get_active_hub_fan_handle()
+        if _fan is None:
+            status["smart_plug"] = "UNCONFIGURED"
+        else:
+            future = asyncio.run_coroutine_threadsafe(
+                _fan.plug.update(), thread_loop
+            )
+            future.result(timeout=3)
+            status["smart_plug"] = "OK"
     except Exception:
         status["smart_plug"] = "UNAVAILABLE"
     return status
@@ -571,11 +576,14 @@ def log_data():
 
     fan_power_w = None
     try:
-        power_future = asyncio.run_coroutine_threadsafe(
-            state.fan_smart_plug.get_power(), thread_loop
-        )
-        power_data = power_future.result(timeout=5)
-        fan_power_w = power_data.get("power_w")
+        from mlss_monitor.effectors import runtime as _eff_runtime
+        _fan = _eff_runtime.get_active_hub_fan_handle()
+        if _fan is not None:
+            power_future = asyncio.run_coroutine_threadsafe(
+                _fan.get_power(), thread_loop
+            )
+            power_data = power_future.result(timeout=5)
+            fan_power_w = power_data.get("power_w")
     except Exception as exc:
         log.error("[log_data] get_power failed: %s", exc)
 
@@ -927,21 +935,18 @@ def _start_background_services():
 
 
 def _start_smart_plug_evaluator(state_module) -> None:
-    """Populate ``state.smart_plugs`` + start the Phase 3 evaluator thread.
+    """Bootstrap the smart-plug runtime registry + start the evaluator thread.
 
-    Walks every is_enabled row in ``smart_plugs`` and constructs a live
-    :class:`KasaSmartPlug` handle for each, keyed by the row id. The
-    Phase 3 evaluator (:mod:`mlss_monitor.effectors.evaluator`) and the
-    v2 API (:mod:`mlss_monitor.routes.api_effectors_v2`) both look up
-    handles via ``state.smart_plugs[id]``.
+    Reads every enabled smart_plugs row via the runtime registry's
+    ``load_all_from_db()`` helper (which builds one
+    :class:`KasaSmartPlug` handle per row + reassigns the legacy
+    ``state.fan_smart_plug`` alias). Then kicks off the evaluator
+    daemon thread that ticks every 10s.
 
-    Backwards-compat: when row id 1 exists (the seeded legacy fan), its
-    handle is ALSO mirrored into the legacy ``state.fan_smart_plug``
-    pointer so the long tail of callers + test fixtures importing
-    ``state.fan_smart_plug`` keep working. When no id=1 row exists
-    (fresh install with no ``MLSS_FAN_KASA_SMART_PLUG_IP`` env var),
-    we DON'T overwrite ``fan_smart_plug`` — module-load already wired
-    it to a ``KasaSmartPlug(None)`` placeholder that's safe to use.
+    ``state_module.smart_plugs`` is no longer the source of truth — it's
+    kept as a read-only mirror for backwards compatibility with code
+    that still indexes it (Task 3 in the dynamic-effector-config plan
+    moves those callers to ``runtime.get_handle()``).
 
     Extracted from ``_start_background_services`` (mirroring
     ``_start_backup_workers``) so unit tests can drive this block
@@ -949,29 +954,16 @@ def _start_smart_plug_evaluator(state_module) -> None:
     the bootstrap. ``state_module`` is dependency-injected so a fake
     state module can be passed in tests.
     """
-    from mlss_monitor.effectors import store as _eff_store
-    from mlss_monitor.effectors.evaluator import start_evaluator
-
-    plugs: dict = {}
-    for row in _eff_store.list_smart_plugs():
-        if not row["is_enabled"]:
-            continue
-        plugs[row["id"]] = KasaSmartPlug(row["kasa_host"])
-    state_module.smart_plugs = plugs
-
-    # Mirror id=1 (the seeded fan) into the legacy alias so existing
-    # callers + tests keep working. Only overwrite if the new handle
-    # exists; otherwise leave any prior fan_smart_plug pointer alone
-    # (the module-load wiring at line ~431 sets it to a safe
-    # KasaSmartPlug(None) when no env var is set).
-    if 1 in plugs:
-        state_module.fan_smart_plug = plugs[1]
-
-    state_module.smart_plug_evaluator = start_evaluator()
+    from mlss_monitor.effectors import runtime, evaluator
+    count = runtime.load_all_from_db()
+    # Backwards-compat mirror — readers may still index state.smart_plugs;
+    # writers MUST go through runtime.* now.
+    state_module.smart_plugs = runtime.list_handles()
     log.info(
-        "Smart-plug evaluator started — %d enabled plug(s) in registry",
-        len(plugs),
+        "Smart-plug runtime registry loaded: %d enabled plug(s)", count,
     )
+    if not state_module.smart_plug_evaluator:
+        state_module.smart_plug_evaluator = evaluator.start_evaluator()
 
 
 def _start_backup_workers(cfg: dict, state_module, logger) -> None:

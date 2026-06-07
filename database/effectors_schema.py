@@ -14,6 +14,34 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+# Module-level constant so tests can monkeypatch it directly without
+# needing a live config file.  ``_seed_existing_fan`` reads this
+# attribute at call-time, not at import-time, so a monkeypatch applied
+# before create_db() is called will be honoured.
+#
+# IMPORTANT — bootstrap-only semantics
+# =====================================
+# ``MLSS_FAN_KASA_SMART_PLUG_IP`` is designed for **first-boot only**.
+# On a brand-new install it seeds the initial hub fan row from the env
+# var so the operator doesn't have to visit the topology UI before the
+# evaluator starts.  Subsequent changes to the env var are silently
+# ignored for existing rows (the ``INSERT OR IGNORE`` on the unique
+# ``kasa_host`` column guarantees this).  If the operator sets the env
+# to a *new* IP, a second row is created for that IP — but this is an
+# edge-case bootstrap artefact, not a reconfiguration mechanism.
+#
+# After the first boot, **use the topology UI** (or PATCH /api/effectors)
+# to rename, re-host, enable/disable, or delete effectors.  The env var
+# is never read again at runtime; only during schema creation / migration.
+try:
+    from config import config as _bootstrap_config  # pylint: disable=import-outside-toplevel
+    FAN_KASA_SMART_PLUG_IP: "str | None" = _bootstrap_config.get(  # type: ignore[assignment]
+        "FAN_KASA_SMART_PLUG_IP"
+    )
+except Exception:  # pylint: disable=broad-except
+    # Config not available (e.g. tests that don't set up a .env).
+    FAN_KASA_SMART_PLUG_IP = None
+
 # Canonical list of effector types. Keep in sync with
 # ``mlss_monitor/effectors/base.py::_EFFECTOR_TYPES`` (Phase 2 imports
 # from here so the API validator and the DB CHECK constraint never
@@ -98,6 +126,9 @@ def create_effectors_schema(cur):
     # on each pass so the side-panel can render "Why is the fan on/off?"
     # without the operator having to scrape SSE history.
     _add_column_if_missing(cur, "smart_plugs", "last_evaluation_json TEXT")
+    # Desired output level (0–100). Stored for future dimmer-capable
+    # devices; not wired to hardware on binary on/off Kasa plugs.
+    _add_column_if_missing(cur, "smart_plugs", "target_power INTEGER")
     cur.execute(
         "CREATE INDEX IF NOT EXISTS idx_smart_plugs_grow_unit "
         "ON smart_plugs(grow_unit_id)"
@@ -125,15 +156,36 @@ def create_effectors_schema(cur):
 def _seed_existing_fan(cur):
     """Insert the legacy single Kasa fan as ``smart_plugs`` row 1.
 
-    A no-op when ``MLSS_FAN_KASA_SMART_PLUG_IP`` is unset (fresh install
-    on a hub with no fan). Idempotent on re-run because ``kasa_host``
-    is UNIQUE and we use ``INSERT OR IGNORE``.
+    This function implements **bootstrap-only** semantics — see the
+    ``FAN_KASA_SMART_PLUG_IP`` module docstring for the full rationale.
+    In short: the seed runs on first boot (or any boot where
+    ``FAN_KASA_SMART_PLUG_IP`` points to an IP not yet in the DB).
+    Subsequent boots with the same IP are no-ops (``INSERT OR IGNORE``
+    on the ``UNIQUE kasa_host`` column).  Changing the env var to a
+    new IP creates a second row for that IP; the original row is never
+    touched.
+
+    Reads the module-level :data:`FAN_KASA_SMART_PLUG_IP` attribute
+    rather than calling ``config.get()`` directly so that tests can
+    monkeypatch the value without needing a real ``.env`` file.
+
+    After first boot, operators should manage effectors via the topology
+    UI (``PATCH /api/effectors/<id>``) — the env var is not consulted
+    again at runtime.
     """
-    # Local import avoids circular config-import-at-module-load issues
-    # when this module is imported from ``database/init_db.py`` very
-    # early in app startup.
-    from config import config  # pylint: disable=import-outside-toplevel
-    ip = config.get("FAN_KASA_SMART_PLUG_IP")
+    # Re-read from config at call-time so tests that monkeypatch
+    # ``_config.get`` (test_smart_plugs_schema.py style) take effect.
+    # If config is unavailable or returns None, fall back to the
+    # module-level FAN_KASA_SMART_PLUG_IP attribute — tests that
+    # monkeypatch the attribute directly (test_effector_env_import.py
+    # style) are handled by this second path.
+    try:
+        from config import config as _cfg  # pylint: disable=import-outside-toplevel
+        ip = _cfg.get("FAN_KASA_SMART_PLUG_IP")
+    except Exception:  # pylint: disable=broad-except
+        ip = None
+    if not ip:
+        ip = FAN_KASA_SMART_PLUG_IP  # module-level; monkeypatchable
     if not ip:
         return
 

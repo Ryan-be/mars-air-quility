@@ -22,6 +22,7 @@
 
 import {
   fetchTopology, setEffectorState, patchLayout, resetLayout,
+  updateEffector, reconnectEffector,
 } from "./api.mjs";
 import { autoLayout } from "./layout.mjs";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./graph.mjs";
 import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
+import { renderEditEffectorPanel } from "./components/edit-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
 import { renderMinimap } from "./components/minimap.mjs";
@@ -289,6 +291,44 @@ export async function boot({ fetchFn = fetch } = {}) {
         },
         onModeChange: _onMode,
         onDelete: _onDelete,
+        onEdit: (node) => {
+          // Render the edit form inline in the sidebar — AstroUX pattern:
+          // the panel IS the edit surface, no floating overlay.
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          const editPanel = renderEditEffectorPanel({
+            initial: node,
+            isCreate: false,
+            ownerDocument: document,
+            onSave: async (patch) => {
+              // Re-throw on error — renderEditEffectorPanel catches
+              // err.fields and renders per-field inline messages.
+              await updateEffector(numericId, patch, fetchFn);
+              // Success → return to view mode
+              mountSidePanel();
+            },
+            onCancel: () => mountSidePanel(),
+            onDelete: () => {
+              mountSidePanel();
+              _onDelete(node.id);
+            },
+            onReconnect: () => {
+              reconnectEffector(numericId, fetchFn).catch(console.warn);
+            },
+          });
+          if (sidepanelHost) {
+            sidepanelHost.classList.remove("hidden");
+            sidepanelHost.replaceChildren(editPanel);
+          }
+        },
+        onReconnect: (node) => {
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          reconnectEffector(numericId, fetchFn).catch(console.warn);
+        },
+        onEnabledToggle: (node, newValue) => {
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          updateEffector(numericId, { is_enabled: newValue ? 1 : 0 }, fetchFn)
+            .catch(console.warn);
+        },
       },
     });
     sidepanelHost.replaceChildren(panel);
@@ -906,6 +946,55 @@ export async function boot({ fetchFn = fetch } = {}) {
         state: status.state,
         auto: status.auto === true,
       });
+    },
+    onDeviceCreated: (data) => {
+      if (!data || data.id == null) return;
+      // Idempotency: skip if the node already exists in the store.
+      const existingId = `effector:${data.id}`;
+      if (store.nodes.find((n) => n.id === existingId)) return;
+      const node = effectorRowToNode(data);
+      if (!node) return;
+      store.nodes.push(node);
+      store.effectorById[node.id] = node;
+      store.positions = autoLayout(store.nodes);
+      mountGraph();
+      mountTopbar();
+    },
+    onDeviceUpdated: (data) => {
+      if (!data || data.id == null) return;
+      const nodeId = `effector:${data.id}`;
+      const node = effectorRowToNode(data);
+      if (!node) return;
+      const idx = store.nodes.findIndex((n) => n.id === nodeId);
+      if (idx >= 0) store.nodes[idx] = node;
+      store.effectorById[nodeId] = node;
+      mountGraph();
+      mountSidePanel();
+    },
+    onDeviceDeleted: (data) => {
+      if (!data || data.id == null) return;
+      const nodeId = `effector:${data.id}`;
+      store.nodes = store.nodes.filter((n) => n.id !== nodeId);
+      delete store.effectorById[nodeId];
+      delete store.positions[nodeId];
+      if (selectedNodeId === nodeId) selectedNodeId = null;
+      mountGraph();
+      mountTopbar();
+      mountSidePanel();
+    },
+    onDeviceStatusChanged: (data) => {
+      if (!data || data.id == null) return;
+      // The server payload is {id, is_enabled, row}; use the full row
+      // to rebuild the node so all fields stay in sync.
+      const row = data.row || data;
+      const node = effectorRowToNode({ ...row, id: data.id });
+      if (!node) return;
+      const nodeId = `effector:${data.id}`;
+      const idx = store.nodes.findIndex((n) => n.id === nodeId);
+      if (idx >= 0) store.nodes[idx] = node;
+      store.effectorById[nodeId] = node;
+      mountGraph();
+      mountSidePanel();
     },
   });
 

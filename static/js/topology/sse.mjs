@@ -2,13 +2,17 @@
  * SSE wrapper for the topology page (Phase 10 Task 10.1).
  *
  * Subscribes a single EventSource against /api/stream and routes the
- * four named events the topology page cares about onto user-supplied
+ * named events the topology page cares about onto user-supplied
  * callbacks:
  *
  *   - effector_state_changed → onEffectorState({id, state, auto})
  *   - sensor_update          → onSensorUpdate(reading)
  *   - health_update          → onHealthUpdate(health)
  *   - fan_status             → onFanStatus(status)  (legacy single-fan)
+ *   - device_created         → onDeviceCreated(row)
+ *   - device_updated         → onDeviceUpdated(row)
+ *   - device_deleted         → onDeviceDeleted({id})
+ *   - device_status_changed  → onDeviceStatusChanged({id, is_enabled, row})
  *
  * Each handler JSON-parses `e.data` and routes to the matching callback.
  * Missing callbacks are tolerated (dispatched events for those simply
@@ -36,6 +40,10 @@ const BACKOFF_CAP_MS = 60000;
  * @param {(d: object) => void} [args.onSensorUpdate]
  * @param {(d: object) => void} [args.onHealthUpdate]
  * @param {(d: object) => void} [args.onFanStatus]
+ * @param {(d: object) => void} [args.onDeviceCreated]
+ * @param {(d: object) => void} [args.onDeviceUpdated]
+ * @param {(d: object) => void} [args.onDeviceDeleted]
+ * @param {(d: object) => void} [args.onDeviceStatusChanged]
  * @param {*} [args.EventSourceCtor=EventSource] Stubbed in tests.
  * @returns {{close: () => void}}
  */
@@ -44,6 +52,10 @@ export function subscribe({
   onSensorUpdate,
   onHealthUpdate,
   onFanStatus,
+  onDeviceCreated,
+  onDeviceUpdated,
+  onDeviceDeleted,
+  onDeviceStatusChanged,
   EventSourceCtor,
 } = {}) {
   const Ctor = EventSourceCtor
@@ -88,6 +100,10 @@ export function subscribe({
     current.addEventListener("sensor_update",          _route(onSensorUpdate));
     current.addEventListener("health_update",          _route(onHealthUpdate));
     current.addEventListener("fan_status",             _route(onFanStatus));
+    current.addEventListener("device_created",        _route(onDeviceCreated));
+    current.addEventListener("device_updated",         _route(onDeviceUpdated));
+    current.addEventListener("device_deleted",         _route(onDeviceDeleted));
+    current.addEventListener("device_status_changed",  _route(onDeviceStatusChanged));
 
     current.onopen = () => {
       // Clean reconnect — reset the backoff so the next failure
