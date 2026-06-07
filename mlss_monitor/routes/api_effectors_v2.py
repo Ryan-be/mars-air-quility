@@ -241,6 +241,25 @@ def delete_effector(plug_id: int):
     return jsonify({"deleted": plug_id})
 
 
+@api_effectors_v2_bp.route("/api/effectors/<int:plug_id>/reconnect",
+                           methods=["POST"])
+@require_role("admin")
+def reconnect_effector(plug_id: int):
+    """Rebuild the live handle for an existing row without changing DB
+    config. Used by the side-panel ``Reconnect`` button when the operator
+    suspects the network connection has gone stale.
+    """
+    from mlss_monitor.effectors import runtime as _eff_runtime
+    from mlss_monitor.event_bus import EVENT_DEVICE_UPDATED
+    row = store.get_smart_plug(plug_id)
+    if row is None:
+        return jsonify({"error": "not_found"}), 404
+    _eff_runtime.refresh(plug_id)
+    if state.event_bus is not None:
+        state.event_bus.publish(EVENT_DEVICE_UPDATED, row)
+    return jsonify(row), 200
+
+
 # --- state toggle ---------------------------------------------------------
 
 
