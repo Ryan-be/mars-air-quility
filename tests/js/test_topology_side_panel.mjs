@@ -964,7 +964,7 @@ test("effector panel admin: Enabled toggle reflects is_enabled state", () => {
     node: sampleEffector, allNodes: [sampleHub, sampleEffector],
     doc: dom.window.document, isAdmin: true, callbacks: {},
   });
-  const toggle = el.querySelector(".tp-enabled-toggle");
+  const toggle = el.querySelector(".tp-enabled-chip");
   assert.ok(toggle, "Enabled toggle rendered");
   assert.equal(toggle.dataset.on, "1", "data-on='1' when is_enabled=1");
   assert.match(toggle.textContent.toLowerCase(), /enabled/);
@@ -975,7 +975,7 @@ test("effector panel admin: Enabled toggle reflects is_enabled state", () => {
     node: disabledNode, allNodes: [sampleHub, disabledNode],
     doc: dom.window.document, isAdmin: true, callbacks: {},
   });
-  const toggle2 = el2.querySelector(".tp-enabled-toggle");
+  const toggle2 = el2.querySelector(".tp-enabled-chip");
   assert.equal(toggle2.dataset.on, "0", "data-on='0' when is_enabled=0");
   assert.match(toggle2.textContent.toLowerCase(), /disabled/);
 });
@@ -1021,7 +1021,7 @@ test("effector panel admin: toggling Enabled fires onEnabledToggle(node, newValu
     doc: dom.window.document, isAdmin: true,
     callbacks: { onEnabledToggle: (n, v) => calls.push({ id: n.id, v }) },
   });
-  el.querySelector(".tp-enabled-toggle")
+  el.querySelector(".tp-enabled-chip")
     .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].id, sampleEffector.id);

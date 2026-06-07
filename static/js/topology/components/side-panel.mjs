@@ -488,40 +488,64 @@ function _renderDeleteButton(node, doc, callbacks) {
  */
 function _renderAdminActions(node, doc, callbacks) {
   const section = doc.createElement("section");
-  section.className = "tp-sp-admin";
+  section.className = "tp-sp-admin tp-sect";
 
-  // Edit — opens the edit-effector modal pre-filled with the current row.
+  // Section heading — matches the rest of the panel's micro-label vocabulary.
+  const heading = doc.createElement("div");
+  heading.className = "tp-sect-h";
+  heading.textContent = "Admin";
+  section.appendChild(heading);
+
+  // ── Action buttons row (Edit + Reconnect) ─────────────────────────────
+  // Rendered as a flex row so the two ghost buttons sit side-by-side.
+  // Reconnect is kasa-only (tasmota is stateless HTTP — no persistent
+  // handle to rebuild).
+  const actionRow = doc.createElement("div");
+  actionRow.className = "tp-sp-action-row";
+
   const edit = doc.createElement("button");
   edit.type = "button";
   edit.dataset.action = "edit-effector";
+  edit.className = "tp-sp-action-btn";
   edit.textContent = "Edit";
   edit.addEventListener("click", () => callbacks?.onEdit?.(node));
-  section.appendChild(edit);
+  actionRow.appendChild(edit);
 
-  // Reconnect — only meaningful for kasa-protocol devices that hold a
-  // persistent TCP handle; tasmota devices are stateless HTTP so there
-  // is nothing to reconnect.
   if (node.protocol === "kasa") {
     const recon = doc.createElement("button");
     recon.type = "button";
     recon.dataset.action = "reconnect-effector";
+    recon.className = "tp-sp-action-btn";
     recon.textContent = "Reconnect";
     recon.addEventListener("click", () => callbacks?.onReconnect?.(node));
-    section.appendChild(recon);
+    actionRow.appendChild(recon);
   }
 
-  // Enabled toggle — flips is_enabled without going through the modal.
+  section.appendChild(actionRow);
+
+  // ── Enabled / Disabled status chip ────────────────────────────────────
+  // Full-width toggle pill. data-on="1" → green (nominal) styling;
+  // data-on="0" → muted grey. Using status colour tokens so the chip
+  // reads as a live status indicator, not just a button.
   const toggle = doc.createElement("button");
   toggle.type = "button";
-  toggle.className = "tp-enabled-toggle";
+  toggle.className = "tp-enabled-chip";
   toggle.dataset.on = node.is_enabled ? "1" : "0";
-  toggle.textContent = node.is_enabled ? "Enabled" : "Disabled";
+  toggle.textContent = node.is_enabled ? "● Enabled" : "○ Disabled";
+  toggle.title = node.is_enabled
+    ? "Click to disable this effector"
+    : "Click to enable this effector";
   toggle.addEventListener("click", () =>
     callbacks?.onEnabledToggle?.(node, !node.is_enabled));
   section.appendChild(toggle);
 
-  // Delete — confirm-gated destructive call (logic in _renderDeleteButton).
-  section.appendChild(_renderDeleteButton(node, doc, callbacks));
+  // ── Danger zone (Delete) ─────────────────────────────────────────────
+  // Separated by a border-top so the destructive action is visually
+  // isolated from the everyday Edit / Reconnect / Enabled controls.
+  const dangerZone = doc.createElement("div");
+  dangerZone.className = "tp-danger-zone";
+  dangerZone.appendChild(_renderDeleteButton(node, doc, callbacks));
+  section.appendChild(dangerZone);
 
   return section;
 }

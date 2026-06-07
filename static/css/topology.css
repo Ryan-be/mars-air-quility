@@ -1431,13 +1431,84 @@
     line-height: 1.5;
 }
 
+/* Admin section — tp-sp-admin extends tp-sect with its own children. */
+.tp-sp-admin {
+    gap: 10px;
+}
+
+/* Action buttons row — Edit + Reconnect side by side with equal widths. */
+.tp-sp-action-row {
+    display: flex;
+    gap: 8px;
+}
+
+/* Ghost action buttons (Edit / Reconnect) — AstroUX muted interactive. */
+.tp-sp-action-btn {
+    flex: 1 1 0;
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--color-text-secondary, #b0bec5);
+    border: 1px solid var(--color-border-interactive-muted, #2b659b);
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.tp-sp-action-btn:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
+    border-color: var(--color-interactive-default, #4dacff);
+}
+
+/* Enabled/Disabled status chip — full-width toggle with live status colour.
+   data-on="1" → nominal green (device is active).
+   data-on="0" → muted grey (device is inactive / paused). */
+.tp-enabled-chip {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    text-align: left;
+    letter-spacing: .02em;
+    border: 1px solid transparent;
+    transition: background .15s, border-color .15s;
+}
+
+.tp-enabled-chip[data-on="1"] {
+    background: rgba(86, 240, 0, 0.08);
+    border-color: var(--color-status-normal, #56f000);
+    color: var(--color-status-normal, #56f000);
+}
+
+.tp-enabled-chip[data-on="1"]:hover {
+    background: rgba(86, 240, 0, 0.16);
+}
+
+.tp-enabled-chip[data-on="0"] {
+    background: transparent;
+    border-color: var(--color-text-secondary, #b0bec5);
+    color: var(--color-text-secondary, #b0bec5);
+}
+
+.tp-enabled-chip[data-on="0"]:hover {
+    background: var(--color-background-surface-hover, #172635);
+    color: var(--color-text-primary, #ffffff);
+}
+
 /* Danger zone — Delete effector button on the bottom of the effector
    panel. The button uses a critical-red colour so the operator visually
    distinguishes it from the other buttons in the panel. */
 .tp-danger-zone {
     border-top: 1px solid var(--color-background-surface-hover, #172635);
     padding-top: 14px;
-    margin-top: 10px;
+    margin-top: 4px;
 }
 
 .tp-delete-effector-btn {
@@ -1450,6 +1521,7 @@
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    font-family: inherit;
 }
 
 .tp-delete-effector-btn:hover {
