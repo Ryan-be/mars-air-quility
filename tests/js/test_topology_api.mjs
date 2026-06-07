@@ -60,3 +60,35 @@ test("reconnectEffector POSTs /api/effectors/<id>/reconnect", async () => {
   assert.equal(calls[0].url, "/api/effectors/7/reconnect");
   assert.equal(calls[0].opts.method, "POST");
 });
+
+test("createEffector throws on non-2xx response", async () => {
+  const fetchFn = async () => ({ ok: false, status: 403, async json() { return {}; } });
+  await assert.rejects(
+    () => createEffector({ label: "X" }, fetchFn),
+    /createEffector HTTP 403/,
+  );
+});
+
+test("updateEffector throws on non-2xx response", async () => {
+  const fetchFn = async () => ({ ok: false, status: 404, async json() { return {}; } });
+  await assert.rejects(
+    () => updateEffector(99, { label: "X" }, fetchFn),
+    /updateEffector HTTP 404/,
+  );
+});
+
+test("deleteEffector throws on non-2xx response", async () => {
+  const fetchFn = async () => ({ ok: false, status: 403, async json() { return {}; } });
+  await assert.rejects(
+    () => deleteEffector(99, fetchFn),
+    /deleteEffector HTTP 403/,
+  );
+});
+
+test("reconnectEffector throws on non-2xx response", async () => {
+  const fetchFn = async () => ({ ok: false, status: 400, async json() { return {}; } });
+  await assert.rejects(
+    () => reconnectEffector(99, fetchFn),
+    /reconnectEffector HTTP 400/,
+  );
+});

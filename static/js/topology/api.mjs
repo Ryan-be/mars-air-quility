@@ -166,6 +166,7 @@ export async function deleteEffector(id, fetchFn = fetch) {
   if (!r.ok) {
     throw new Error(`deleteEffector HTTP ${r.status}`);
   }
+  if (r.status === 204) return null;
   return r.json();
 }
 
