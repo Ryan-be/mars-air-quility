@@ -112,3 +112,79 @@ export async function patchLayout(positions, fetchFn = fetch) {
 }
 
 
+/**
+ * POST /api/effectors — admin only. Returns the created row object
+ * (including the new `id`).
+ *
+ * @param {object} body  Row fields: label, effector_type, scope, kasa_host, etc.
+ * @param {Function} [fetchFn=fetch]
+ */
+export async function createEffector(body, fetchFn = fetch) {
+  const r = await fetchFn("/api/effectors", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    throw new Error(`createEffector HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+
+/**
+ * PATCH /api/effectors/<id> — admin only. Returns the updated row.
+ *
+ * @param {number} id
+ * @param {object} patch  Only the fields to change.
+ * @param {Function} [fetchFn=fetch]
+ */
+export async function updateEffector(id, patch, fetchFn = fetch) {
+  const r = await fetchFn(`/api/effectors/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!r.ok) {
+    throw new Error(`updateEffector HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+
+/**
+ * DELETE /api/effectors/<id> — admin only.
+ *
+ * @param {number} id
+ * @param {Function} [fetchFn=fetch]
+ */
+export async function deleteEffector(id, fetchFn = fetch) {
+  const r = await fetchFn(`/api/effectors/${id}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!r.ok) {
+    throw new Error(`deleteEffector HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
+
+/**
+ * POST /api/effectors/<id>/reconnect — admin only. Rebuilds the
+ * in-memory KasaSmartPlug handle without changing the DB row.
+ *
+ * @param {number} id
+ * @param {Function} [fetchFn=fetch]
+ */
+export async function reconnectEffector(id, fetchFn = fetch) {
+  const r = await fetchFn(`/api/effectors/${id}/reconnect`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!r.ok) {
+    throw new Error(`reconnectEffector HTTP ${r.status}`);
+  }
+  return r.json();
+}
+
