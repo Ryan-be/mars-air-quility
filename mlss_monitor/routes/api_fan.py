@@ -26,6 +26,7 @@ from database.db_logger import (
     get_fan_settings, get_unit_rate, set_fan_enabled, update_fan_settings,
 )
 from mlss_monitor import state
+from mlss_monitor.effectors import runtime
 from mlss_monitor.rbac import require_role
 
 log = logging.getLogger(__name__)
@@ -71,14 +72,19 @@ def set_fan_mode():
 @api_fan_bp.route("/api/fan/status", methods=["GET"])
 def get_fan_status():
     try:
+        handle = runtime.get_active_hub_fan_handle()
+        if handle is None:
+            return jsonify({
+                "error": "No active hub fan smart plug configured.",
+            }), 503
         try:
             update_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.plug.update(), state.thread_loop
+                handle.plug.update(), state.thread_loop
             )
             update_task.result(timeout=5)
 
             state_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.get_state(), state.thread_loop
+                handle.get_state(), state.thread_loop
             )
             plug_state = state_task.result(timeout=5)
         except Exception as plug_exc:
@@ -96,7 +102,7 @@ def get_fan_status():
 
         try:
             power_task = asyncio.run_coroutine_threadsafe(
-                state.fan_smart_plug.get_power(), state.thread_loop
+                handle.get_power(), state.thread_loop
             )
             plug_state.update(power_task.result(timeout=5))
         except Exception as exc:

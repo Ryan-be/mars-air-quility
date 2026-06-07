@@ -555,11 +555,16 @@ def _collect_health() -> dict:
     except Exception:
         status["uptime"] = "Unknown"
     try:
-        future = asyncio.run_coroutine_threadsafe(
-            state.fan_smart_plug.plug.update(), thread_loop
-        )
-        future.result(timeout=3)
-        status["smart_plug"] = "OK"
+        from mlss_monitor.effectors import runtime as _eff_runtime
+        _fan = _eff_runtime.get_active_hub_fan_handle()
+        if _fan is None:
+            status["smart_plug"] = "UNCONFIGURED"
+        else:
+            future = asyncio.run_coroutine_threadsafe(
+                _fan.plug.update(), thread_loop
+            )
+            future.result(timeout=3)
+            status["smart_plug"] = "OK"
     except Exception:
         status["smart_plug"] = "UNAVAILABLE"
     return status
@@ -571,11 +576,14 @@ def log_data():
 
     fan_power_w = None
     try:
-        power_future = asyncio.run_coroutine_threadsafe(
-            state.fan_smart_plug.get_power(), thread_loop
-        )
-        power_data = power_future.result(timeout=5)
-        fan_power_w = power_data.get("power_w")
+        from mlss_monitor.effectors import runtime as _eff_runtime
+        _fan = _eff_runtime.get_active_hub_fan_handle()
+        if _fan is not None:
+            power_future = asyncio.run_coroutine_threadsafe(
+                _fan.get_power(), thread_loop
+            )
+            power_data = power_future.result(timeout=5)
+            fan_power_w = power_data.get("power_w")
     except Exception as exc:
         log.error("[log_data] get_power failed: %s", exc)
 

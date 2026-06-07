@@ -63,11 +63,16 @@ def system_health():
 
     # Smart plug connectivity
     try:
-        future = asyncio.run_coroutine_threadsafe(
-            state.fan_smart_plug.plug.update(), state.thread_loop
-        )
-        future.result(timeout=5)
-        status["smart_plug"] = "OK"
+        from mlss_monitor.effectors import runtime as _eff_runtime
+        _fan = _eff_runtime.get_active_hub_fan_handle()
+        if _fan is None:
+            status["smart_plug"] = "UNCONFIGURED"
+        else:
+            future = asyncio.run_coroutine_threadsafe(
+                _fan.plug.update(), state.thread_loop
+            )
+            future.result(timeout=5)
+            status["smart_plug"] = "OK"
     except Exception:
         status["smart_plug"] = "UNAVAILABLE"
 

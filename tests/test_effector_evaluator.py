@@ -72,6 +72,16 @@ def eval_env(monkeypatch, tmp_path):
     monkeypatch.setattr(state_module, "smart_plugs", {}, raising=False)
     monkeypatch.setattr(state_module, "event_bus", None, raising=False)
     monkeypatch.setattr(state_module, "hot_tier", None, raising=False)
+
+    # The evaluator now resolves handles via runtime.get_handle() rather
+    # than state.smart_plugs.  Bridge the gap: delegate the runtime lookup
+    # to the same dict that tests already populate on state_module so all
+    # test bodies can keep using ``state_module.smart_plugs = {id: mock}``.
+    import mlss_monitor.effectors.runtime as _rt
+    monkeypatch.setattr(
+        _rt, "get_handle",
+        lambda plug_id: state_module.smart_plugs.get(plug_id),
+    )
     return db_path, state_module
 
 

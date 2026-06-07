@@ -195,9 +195,14 @@ def app_client(db, monkeypatch):  # pylint: disable=redefined-outer-name
     # Prevent the background logging thread from starting
     monkeypatch.setattr(app_module, "LOG_INTERVAL", 99999)
 
-    # Stub the smart plug so no real network calls happen
+    # Stub the smart plug so no real network calls happen.
+    # Patch both the legacy state alias AND the runtime registry accessor
+    # so routes that call runtime.get_active_hub_fan_handle() also get the
+    # mock rather than hitting the DB registry (which is empty in tests).
     mock_plug = MagicMock()
     monkeypatch.setattr(app_state, "fan_smart_plug", mock_plug)
+    import mlss_monitor.effectors.runtime as _rt
+    monkeypatch.setattr(_rt, "get_active_hub_fan_handle", lambda: mock_plug)
 
     app_module.app.config["TESTING"] = True
     with app_module.app.test_client() as client:

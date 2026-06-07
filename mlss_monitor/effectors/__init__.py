@@ -41,11 +41,18 @@ class Effector:
     get_handle: Callable[[], Any]
 
 
+def _active_hub_fan_handle():
+    """Lazy proxy — avoid circular import at module load time."""
+    # pylint: disable=import-outside-toplevel
+    from mlss_monitor.effectors import runtime as _rt
+    return _rt.get_active_hub_fan_handle()
+
+
 _REGISTRY: Dict[str, Effector] = {
     "fan1": Effector(
         key="fan1",
         type="smart_plug",
-        get_handle=lambda: state.fan_smart_plug,
+        get_handle=_active_hub_fan_handle,
     ),
 }
 

@@ -116,6 +116,30 @@ def list_handles() -> dict[int, KasaSmartPlug]:
         return dict(_handles)
 
 
+def get_active_hub_fan_handle() -> Optional[KasaSmartPlug]:
+    """Lowest-id enabled hub-scoped fan's live handle, or ``None``.
+
+    Single point of resolution for the legacy ``/api/fan/*`` paths and
+    any other code that wants "the room fan" without caring which
+    smart_plugs row backs it. Equivalent to reading
+    ``state.fan_smart_plug`` after :func:`_recompute_legacy_fan_alias`
+    runs — but uses the live registry snapshot rather than the cached
+    alias, so it's robust to the alias being stale (which it shouldn't
+    be, but belt-and-braces).
+    """
+    with _lock:
+        candidates = []
+        for row in store.list_smart_plugs():
+            if (row.get("scope") == "hub"
+                    and row.get("effector_type") == "fan"
+                    and row.get("is_enabled")):
+                candidates.append(row["id"])
+        candidates.sort()
+        if not candidates:
+            return None
+        return _handles.get(candidates[0])
+
+
 def _recompute_legacy_fan_alias() -> None:
     """Reassign ``state.fan_smart_plug`` to the lowest-id enabled hub fan,
     or ``None`` if no such row exists. Must be called inside ``_lock``.

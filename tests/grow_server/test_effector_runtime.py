@@ -81,3 +81,44 @@ def test_refresh_is_alias_for_add_or_replace(fresh_registry):
         runtime.refresh(row_id)
         second = runtime.get_handle(row_id)
     assert first is not second
+
+
+def test_evaluator_uses_runtime_get_handle(fresh_registry, monkeypatch):
+    """The evaluator must call runtime.get_handle(plug_id) on each tick
+    rather than reading state.smart_plugs[plug_id] directly — that way
+    a runtime mutation (add/remove/refresh) takes effect on the next
+    tick without restart."""
+    from mlss_monitor import state as app_state
+    from mlss_monitor.effectors import evaluator
+    monkeypatch.setattr(
+        "mlss_monitor.effectors.evaluator.DB_FILE",
+        fresh_registry,
+    )
+    row_id = create_smart_plug(label="Fan", effector_type="fan", scope="hub",
+                               kasa_host="192.0.2.10", is_enabled=1,
+                               auto_mode=1, current_state="off",
+                               rules={"temp_max": 20.0, "tvoc_max": 500,
+                                      "humidity_max": 70.0, "pm25_max": 25.0,
+                                      "temp_enabled": True, "tvoc_enabled": True,
+                                      "humidity_enabled": False,
+                                      "pm25_enabled": False})
+    # Stand up a hot_tier snapshot that will provoke a state flip so the
+    # evaluator actually resolves the live handle (idempotence skips
+    # the resolve when current_state == desired).
+    hot_tier = MagicMock()
+    hot_tier.snapshot.return_value = [{
+        "temperature_c": 25.0, "humidity_pct": 50.0,
+        "eco2_ppm": 400, "tvoc_ppb": 100,
+    }]
+    monkeypatch.setattr(app_state, "hot_tier", hot_tier, raising=False)
+    monkeypatch.setattr(app_state, "thread_loop", MagicMock(), raising=False)
+    monkeypatch.setattr(app_state, "event_bus", None, raising=False)
+    fake_future = MagicMock()
+    fake_future.result.return_value = None
+    monkeypatch.setattr(evaluator.asyncio, "run_coroutine_threadsafe",
+                        lambda coro, loop: fake_future)
+
+    fake_handle = MagicMock()
+    with patch.object(runtime, "get_handle", return_value=fake_handle) as mock_get:
+        evaluator.evaluate_once()
+    mock_get.assert_called_with(row_id)

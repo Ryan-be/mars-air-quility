@@ -11,8 +11,8 @@ Decision flow per tick (see plan §3.4):
 1. Walk ``smart_plugs`` via :func:`mlss_monitor.effectors.store.list_smart_plugs`.
 2. Skip disabled rows (``is_enabled = 0``).
 3. Skip rows the operator has put under manual control (``auto_mode = 0``).
-4. Resolve the live plug handle via ``state.smart_plugs[id]``; skip if
-   absent (e.g. plug not on the LAN at boot).
+4. Resolve the live plug handle via :func:`runtime.get_handle`; skip if
+   absent (e.g. plug not on the LAN at boot, or freshly disabled mid-tick).
 5. Resolve the per-type controller via
    :func:`mlss_monitor.effectors.registry.controller_for`; skip unknown.
 6. Fetch the relevant reading (hub: latest hot_tier snapshot row;
@@ -44,7 +44,7 @@ import time
 
 from database.init_db import DB_FILE
 from mlss_monitor import state
-from mlss_monitor.effectors import store
+from mlss_monitor.effectors import runtime, store
 from mlss_monitor.effectors.registry import controller_for
 
 log = logging.getLogger(__name__)
@@ -134,10 +134,16 @@ def _evaluate_one(plug: dict) -> None:
     for every plug it can, even if one mid-list plug raises)."""
     if not plug["is_enabled"] or not plug["auto_mode"]:
         return
-    handle = state.smart_plugs.get(plug["id"]) if getattr(
-        state, "smart_plugs", None,
-    ) else None
+    # Resolve via the runtime registry so live add/remove/refresh take
+    # effect on the next tick — reading state.smart_plugs[id] directly
+    # would miss any mutation since startup (the dict is still mirrored
+    # for legacy readers but the registry is the source of truth).
+    handle = runtime.get_handle(plug["id"])
     if handle is None:
+        log.debug(
+            "evaluator: plug %s has no runtime handle (disabled or "
+            "deleted), skipping", plug["id"],
+        )
         return
     ctrl_cls = controller_for(plug["effector_type"])
     if ctrl_cls is None:
