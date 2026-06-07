@@ -233,6 +233,11 @@ def patch_effector(plug_id: int):
 def delete_effector(plug_id: int):
     if not store.delete_smart_plug(plug_id):
         return jsonify({"error": "not_found"}), 404
+    from mlss_monitor.effectors import runtime as _eff_runtime
+    from mlss_monitor.event_bus import EVENT_DEVICE_DELETED
+    _eff_runtime.remove(plug_id)
+    if state.event_bus is not None:
+        state.event_bus.publish(EVENT_DEVICE_DELETED, {"id": plug_id})
     return jsonify({"deleted": plug_id})
 
 
