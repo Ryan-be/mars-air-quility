@@ -182,3 +182,16 @@ class TestThreadSafety:
         stop.set()
         t1.join(timeout=10)
         # No assertion — just proving it doesn't deadlock or crash
+
+
+# ── Effector lifecycle event-type constants ──────────────────────────────────
+
+def test_device_event_constants_exist():
+    from mlss_monitor.event_bus import (
+        EVENT_DEVICE_CREATED, EVENT_DEVICE_UPDATED,
+        EVENT_DEVICE_DELETED, EVENT_DEVICE_STATUS_CHANGED,
+    )
+    assert EVENT_DEVICE_CREATED == "device_created"
+    assert EVENT_DEVICE_UPDATED == "device_updated"
+    assert EVENT_DEVICE_DELETED == "device_deleted"
+    assert EVENT_DEVICE_STATUS_CHANGED == "device_status_changed"
