@@ -49,6 +49,9 @@ log = logging.getLogger(__name__)
 
 api_effectors_v2_bp = Blueprint("api_effectors_v2", __name__)
 
+# Module-level constant — fields whose change requires a live handle rebuild.
+_HANDLE_REBUILD_FIELDS = frozenset({"kasa_host", "protocol"})
+
 
 # --- helpers --------------------------------------------------------------
 
@@ -210,12 +213,14 @@ def patch_effector(plug_id: int):
     from mlss_monitor.effectors import runtime as _eff_runtime
     from mlss_monitor.event_bus import EVENT_DEVICE_UPDATED, EVENT_DEVICE_STATUS_CHANGED
     new_row = store.get_smart_plug(plug_id)
-    HANDLE_REBUILD_FIELDS = {"kasa_host", "protocol", "is_enabled"}
-    mutated_fields = set(body).intersection(HANDLE_REBUILD_FIELDS)
-    if mutated_fields:
+    config_changed = bool(set(body).intersection(_HANDLE_REBUILD_FIELDS))
+    enabled_toggled = (
+        "is_enabled" in body
+        and bool(current.get("is_enabled")) != bool(new_row.get("is_enabled"))
+    )
+    if config_changed or enabled_toggled:
         _eff_runtime.refresh(plug_id)  # rebuilds if enabled, drops if disabled
-    if ("is_enabled" in mutated_fields
-            and bool(current.get("is_enabled")) != bool(new_row.get("is_enabled"))):
+    if enabled_toggled:
         if state.event_bus is not None:
             state.event_bus.publish(EVENT_DEVICE_STATUS_CHANGED, {
                 "id": plug_id,
@@ -254,6 +259,8 @@ def reconnect_effector(plug_id: int):
     row = store.get_smart_plug(plug_id)
     if row is None:
         return jsonify({"error": "not_found"}), 404
+    if not row.get("is_enabled"):
+        return jsonify({"error": "device_disabled"}), 400
     _eff_runtime.refresh(plug_id)
     if state.event_bus is not None:
         state.event_bus.publish(EVENT_DEVICE_UPDATED, row)
@@ -311,9 +318,10 @@ def apply_state(plug_id: int, desired_state: str) -> tuple[dict, int]:
     if desired_state in ("on", "off"):
         store.update_last_state(plug_id, desired_state)
 
+    from mlss_monitor.event_bus import EVENT_EFFECTOR_STATE_CHANGED
     bus = getattr(state, "event_bus", None)
     if bus is not None:
-        bus.publish("effector_state_changed", {
+        bus.publish(EVENT_EFFECTOR_STATE_CHANGED, {
             "id":    plug_id,
             "state": desired_state,
             "auto":  desired_state == "auto",

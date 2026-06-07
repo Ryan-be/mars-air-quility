@@ -1,7 +1,8 @@
 """Confirm POST/PATCH/DELETE/reconnect on /api/effectors mutate both
 DB and runtime registry and publish the right SSE event."""
+import queue
 import pytest
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 from database.init_db import create_db
 from mlss_monitor.effectors import runtime
@@ -87,7 +88,7 @@ def test_post_creates_db_row_runtime_handle_and_publishes_device_created(
     while True:
         try:
             seen.append(sub.get_nowait())
-        except Exception:
+        except queue.Empty:
             break
     types = [e.get("event") for e in seen]
     assert "device_created" in types, f"expected device_created, got {types}"
@@ -97,7 +98,7 @@ def test_post_creates_db_row_runtime_handle_and_publishes_device_created(
 
 def test_patch_changing_kasa_host_replaces_runtime_handle(client):
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug",
-               side_effect=lambda *a, **kw: __import__("unittest.mock", fromlist=["MagicMock"]).MagicMock()):
+               side_effect=lambda *a, **kw: MagicMock()):
         res = _post(client, "/api/effectors", {
             "label": "Old fan", "effector_type": "fan", "scope": "hub",
             "kasa_host": "192.0.2.10",
@@ -105,7 +106,7 @@ def test_patch_changing_kasa_host_replaces_runtime_handle(client):
     plug_id = res.get_json()["id"]
     original_handle = runtime.get_handle(plug_id)
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug",
-               side_effect=lambda *a, **kw: __import__("unittest.mock", fromlist=["MagicMock"]).MagicMock()):
+               side_effect=lambda *a, **kw: MagicMock()):
         res = _patch(client, f"/api/effectors/{plug_id}",
                      {"kasa_host": "192.0.2.99"})
     assert res.status_code == 200
@@ -132,7 +133,7 @@ def test_patch_disabling_drops_runtime_handle_and_publishes_status_changed(
     while True:
         try:
             seen.append(sub.get_nowait())
-        except Exception:
+        except queue.Empty:
             break
     types = [e.get("event") for e in seen]
     assert "device_status_changed" in types, f"got {types}"
@@ -176,7 +177,7 @@ def test_delete_removes_db_row_runtime_handle_and_publishes_device_deleted(
     while True:
         try:
             seen.append(sub.get_nowait())
-        except Exception:
+        except queue.Empty:
             break
     assert any(e.get("event") == "device_deleted" for e in seen)
 
@@ -186,7 +187,7 @@ def test_delete_removes_db_row_runtime_handle_and_publishes_device_deleted(
 def test_reconnect_rebuilds_handle_without_db_change(client):
     from mlss_monitor.effectors.store import get_smart_plug
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug",
-               side_effect=lambda *a, **kw: __import__("unittest.mock", fromlist=["MagicMock"]).MagicMock()):
+               side_effect=lambda *a, **kw: MagicMock()):
         res = _post(client, "/api/effectors", {
             "label": "X", "effector_type": "fan", "scope": "hub",
             "kasa_host": "192.0.2.60",
@@ -195,7 +196,7 @@ def test_reconnect_rebuilds_handle_without_db_change(client):
     old_handle = runtime.get_handle(plug_id)
     row_before = get_smart_plug(plug_id)
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug",
-               side_effect=lambda *a, **kw: __import__("unittest.mock", fromlist=["MagicMock"]).MagicMock()):
+               side_effect=lambda *a, **kw: MagicMock()):
         res = client.post(f"/api/effectors/{plug_id}/reconnect")
     assert res.status_code == 200
     new_handle = runtime.get_handle(plug_id)
