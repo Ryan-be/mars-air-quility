@@ -24,7 +24,7 @@ def test_load_all_from_db_builds_one_handle_per_enabled_row(fresh_registry):
                      kasa_host="192.0.2.10", is_enabled=1)
     create_smart_plug(label="B", effector_type="fan", scope="hub",
                      kasa_host="192.0.2.11", is_enabled=0)  # disabled
-    with patch("mlss_monitor.effectors.runtime.KasaSmartPlug") as Mock:
+    with patch("mlss_monitor.effectors.runtime.KasaSmartPlug"):
         runtime.load_all_from_db()
     handles = runtime.list_handles()
     assert len(handles) == 1, "disabled row must be skipped"
@@ -33,7 +33,7 @@ def test_load_all_from_db_builds_one_handle_per_enabled_row(fresh_registry):
 def test_add_or_replace_creates_handle_if_missing(fresh_registry):
     row_id = create_smart_plug(label="Fan", effector_type="fan", scope="hub",
                                kasa_host="192.0.2.10", is_enabled=1)
-    with patch("mlss_monitor.effectors.runtime.KasaSmartPlug") as Mock:
+    with patch("mlss_monitor.effectors.runtime.KasaSmartPlug"):
         runtime.add_or_replace(row_id)
     assert runtime.get_handle(row_id) is not None
 

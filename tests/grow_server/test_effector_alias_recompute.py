@@ -26,8 +26,8 @@ def fresh(monkeypatch, tmp_path):
 def test_alias_picks_lowest_id_enabled_hub_fan(fresh):
     a = create_smart_plug(label="A", effector_type="fan", scope="hub",
                           kasa_host="192.0.2.1", is_enabled=1)
-    b = create_smart_plug(label="B", effector_type="fan", scope="hub",
-                          kasa_host="192.0.2.2", is_enabled=1)
+    create_smart_plug(label="B", effector_type="fan", scope="hub",
+                      kasa_host="192.0.2.2", is_enabled=1)
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug"):
         runtime.load_all_from_db()
     assert app_state.fan_smart_plug is runtime.get_handle(a), \
@@ -60,8 +60,8 @@ def test_alias_falls_back_to_next_lowest_when_first_is_disabled(fresh):
 
 def test_grow_unit_fan_does_NOT_become_alias(fresh):
     """Only hub-scoped fans count for the legacy alias."""
-    a = create_smart_plug(label="GrowFan", effector_type="fan", scope="grow_unit",
-                          kasa_host="192.0.2.10", is_enabled=1, grow_unit_id=1)
+    create_smart_plug(label="GrowFan", effector_type="fan", scope="grow_unit",
+                      kasa_host="192.0.2.10", is_enabled=1, grow_unit_id=1)
     with patch("mlss_monitor.effectors.runtime.KasaSmartPlug"):
         runtime.load_all_from_db()
     assert app_state.fan_smart_plug is None, \
