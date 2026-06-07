@@ -80,7 +80,7 @@ def eval_env(monkeypatch, tmp_path):
     import mlss_monitor.effectors.runtime as _rt
     monkeypatch.setattr(
         _rt, "get_handle",
-        state_module.smart_plugs.get,
+        lambda plug_id: state_module.smart_plugs.get(plug_id),  # pylint: disable=unnecessary-lambda
     )
     return db_path, state_module
 

@@ -173,16 +173,19 @@ def _seed_existing_fan(cur):
     UI (``PATCH /api/effectors/<id>``) — the env var is not consulted
     again at runtime.
     """
-    # Re-read from config at call-time so ``monkeypatch.setattr(_config,
-    # "get", fake_get)`` in tests takes effect.  Falls back to the
-    # module-level attribute (which is ``None`` unless config was available
-    # at import time) so the function is still safe in environments where
-    # config is unavailable at runtime too.
+    # Re-read from config at call-time so tests that monkeypatch
+    # ``_config.get`` (test_smart_plugs_schema.py style) take effect.
+    # If config is unavailable or returns None, fall back to the
+    # module-level FAN_KASA_SMART_PLUG_IP attribute — tests that
+    # monkeypatch the attribute directly (test_effector_env_import.py
+    # style) are handled by this second path.
     try:
         from config import config as _cfg  # pylint: disable=import-outside-toplevel
         ip = _cfg.get("FAN_KASA_SMART_PLUG_IP")
     except Exception:  # pylint: disable=broad-except
-        ip = FAN_KASA_SMART_PLUG_IP
+        ip = None
+    if not ip:
+        ip = FAN_KASA_SMART_PLUG_IP  # module-level; monkeypatchable
     if not ip:
         return
 
