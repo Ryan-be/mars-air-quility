@@ -177,6 +177,11 @@ def create_effector():
         return jsonify({"error": "constraint_violation",
                         "detail": str(exc)}), 400
     row = store.get_smart_plug(new_id)
+    from mlss_monitor.effectors import runtime as _eff_runtime
+    from mlss_monitor.event_bus import EVENT_DEVICE_CREATED
+    _eff_runtime.add_or_replace(new_id)
+    if state.event_bus is not None:
+        state.event_bus.publish(EVENT_DEVICE_CREATED, row)
     return jsonify(row), 201
 
 
