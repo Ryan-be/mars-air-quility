@@ -196,7 +196,8 @@ function _multiFetch({ onPatch } = {}) {
 
 /**
  * Boot the page, click the effector node to open the side panel, then
- * click the Edit button to open the modal.  Returns the backdrop element.
+ * click the Edit button.  The sidebar switches to edit-mode; returns the
+ * .tp-ef-form element that is now mounted inside the sidepanel host.
  */
 async function _bootAndOpenModal(dom, fetchFn) {
   await boot({ fetchFn });
@@ -215,7 +216,8 @@ async function _bootAndOpenModal(dom, fetchFn) {
   const editBtn = doc.querySelector("[data-action='edit-effector']");
   editBtn.click();
 
-  return doc.querySelector(".tp-modal-backdrop");
+  // The edit panel is now inline in the sidepanel host — return the form.
+  return doc.querySelector(".tp-ef-form");
 }
 
 /** Flush the micro-task queue (8 rounds covers async chains). */
@@ -241,16 +243,16 @@ test("Task 14: modal Save calls PATCH /api/effectors/<id> and closes modal on su
       },
     });
 
-    const backdrop = await _bootAndOpenModal(dom, fetchFn);
-    assert.ok(backdrop, "modal opens after Edit click");
+    const editForm = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(editForm, "edit form opens inside sidebar after Edit click");
 
     // Change the label field.
-    const labelIn = backdrop.querySelector('[name="label"]');
-    assert.ok(labelIn, "modal has label input");
+    const labelIn = editForm.querySelector('[name="label"]');
+    assert.ok(labelIn, "edit form has label input");
     labelIn.value = "Renamed";
 
     // Click Save.
-    backdrop.querySelector('[data-action="save"]').click();
+    editForm.querySelector('[data-action="save"]').click();
     await _flush14();
 
     assert.equal(patchCalls.length, 1, "PATCH called exactly once");
@@ -258,9 +260,10 @@ test("Task 14: modal Save calls PATCH /api/effectors/<id> and closes modal on su
       patchCalls[0].url.includes("/api/effectors/7"),
       `PATCH URL should include effector id; got: ${patchCalls[0].url}`,
     );
+    // After save, sidepanel should revert to view mode (no edit form).
     assert.equal(
-      dom.window.document.querySelector(".tp-modal-backdrop"), null,
-      "modal removed from DOM after successful save",
+      dom.window.document.querySelector(".tp-ef-form"), null,
+      "edit form removed from sidebar after successful save",
     );
 
     dom.window.close();
@@ -281,20 +284,20 @@ test("Task 14: modal Save with 422 validation error keeps modal open and shows i
       }),
     });
 
-    const backdrop = await _bootAndOpenModal(dom, fetchFn);
-    assert.ok(backdrop, "modal opens after Edit click");
+    const editForm = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(editForm, "edit form opens inside sidebar after Edit click");
 
-    backdrop.querySelector('[data-action="save"]').click();
+    editForm.querySelector('[data-action="save"]').click();
     await _flush14();
 
-    // Modal must still be in the DOM.
+    // Edit form must still be in the sidebar (save failed).
     assert.ok(
-      dom.window.document.querySelector(".tp-modal-backdrop"),
-      "modal stays open when save returns a validation error",
+      dom.window.document.querySelector(".tp-ef-form"),
+      "edit form stays open when save returns a validation error",
     );
 
     // Inline field error must appear.
-    const errEl = backdrop.querySelector(
+    const errEl = editForm.querySelector(
       ".tp-modal-field-error[data-field='kasa_host']",
     );
     assert.ok(errEl, "inline field error element rendered for kasa_host");
@@ -342,15 +345,15 @@ test("Task 14: after modal Save, SSE device_updated re-renders the effector card
       }),
     });
 
-    const backdrop = await _bootAndOpenModal(dom, fetchFn);
-    assert.ok(backdrop, "modal opens after Edit click");
+    const editForm = await _bootAndOpenModal(dom, fetchFn);
+    assert.ok(editForm, "edit form opens inside sidebar after Edit click");
 
-    // Save → closes modal.
-    backdrop.querySelector('[data-action="save"]').click();
+    // Save → sidebar returns to view mode.
+    editForm.querySelector('[data-action="save"]').click();
     await _flush14();
     assert.equal(
-      dom.window.document.querySelector(".tp-modal-backdrop"), null,
-      "modal removed after save",
+      dom.window.document.querySelector(".tp-ef-form"), null,
+      "edit form removed from sidebar after save",
     );
 
     // Server pushes device_updated SSE.

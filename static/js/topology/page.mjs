@@ -32,7 +32,7 @@ import {
 } from "./graph.mjs";
 import { renderTopbar } from "./components/topbar.mjs";
 import { openAddEffectorModal } from "./components/add-effector-modal.mjs";
-import { renderEditEffectorModal } from "./components/edit-effector-modal.mjs";
+import { renderEditEffectorPanel } from "./components/edit-effector-modal.mjs";
 import { renderSidePanel } from "./components/side-panel.mjs";
 import { renderLegend } from "./components/legend.mjs";
 import { renderMinimap } from "./components/minimap.mjs";
@@ -292,28 +292,33 @@ export async function boot({ fetchFn = fetch } = {}) {
         onModeChange: _onMode,
         onDelete: _onDelete,
         onEdit: (node) => {
-          const backdrop = renderEditEffectorModal({
+          // Render the edit form inline in the sidebar — AstroUX pattern:
+          // the panel IS the edit surface, no floating overlay.
+          const numericId = parseInt(node.id.split(":")[1], 10);
+          const editPanel = renderEditEffectorPanel({
             initial: node,
             isCreate: false,
             ownerDocument: document,
             onSave: async (patch) => {
-              const numericId = parseInt(node.id.split(":")[1], 10);
-              // Re-throw on error — the modal catches err.fields and
-              // renders per-field inline messages.  Only close on success.
+              // Re-throw on error — renderEditEffectorPanel catches
+              // err.fields and renders per-field inline messages.
               await updateEffector(numericId, patch, fetchFn);
-              backdrop.remove();
+              // Success → return to view mode
+              mountSidePanel();
             },
-            onCancel: () => backdrop.remove(),
+            onCancel: () => mountSidePanel(),
             onDelete: () => {
-              backdrop.remove();
+              mountSidePanel();
               _onDelete(node.id);
             },
             onReconnect: () => {
-              const numericId = parseInt(node.id.split(":")[1], 10);
               reconnectEffector(numericId, fetchFn).catch(console.warn);
             },
           });
-          document.body.appendChild(backdrop);
+          if (sidepanelHost) {
+            sidepanelHost.classList.remove("hidden");
+            sidepanelHost.replaceChildren(editPanel);
+          }
         },
         onReconnect: (node) => {
           const numericId = parseInt(node.id.split(":")[1], 10);

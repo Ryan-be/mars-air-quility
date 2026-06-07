@@ -37,77 +37,71 @@ const PROTOCOL_OPTIONS = [
   ["tasmota", "Tasmota"],
 ];
 
-export function renderEditEffectorModal({
-  initial = {},
+// ── Shared form builder ───────────────────────────────────────────────────
+//
+// Both `renderEditEffectorModal` (kept for backward-compat / tests) and
+// `renderEditEffectorPanel` (the AstroUX sidebar-inline variant) delegate to
+// this shared builder so the form logic lives in exactly one place.
+//
+// Returns { root, getValues, showFieldError, clearErrors, saveBtn }.
+// `root` is the outermost element the caller should mount.
+
+function _buildForm({
+  doc,
+  initial,
   onSave,
   onCancel,
   onDelete,
   onReconnect,
-  isCreate = false,
-  ownerDocument,
-} = {}) {
-  const doc = ownerDocument || document;
+  isCreate,
+  rootClassName,
+  headClassName,
+  bodyClassName,
+  footClassName,
+  titleEl,   // pre-built header element (caller owns layout)
+  saveBtnText,
+}) {
+  const root = doc.createElement("div");
+  root.className = rootClassName;
 
-  // ── backdrop ──────────────────────────────────────────────────────────
-  const backdrop = doc.createElement("div");
-  backdrop.className = "tp-modal-backdrop";
-
-  const modal = doc.createElement("div");
-  modal.className = "tp-modal";
-  backdrop.appendChild(modal);
-
-  // ── head ──────────────────────────────────────────────────────────────
-  const head = doc.createElement("div");
-  head.className = "tp-modal-head";
-  const title = doc.createElement("h3");
-  title.className = "tp-modal-title";
-  title.textContent = isCreate ? "Add effector" : "Edit effector";
-  head.appendChild(title);
-  const closeBtn = doc.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "tp-modal-close";
-  closeBtn.setAttribute("aria-label", "Close");
-  closeBtn.textContent = "×";
-  closeBtn.addEventListener("click", () => typeof onCancel === "function" && onCancel());
-  head.appendChild(closeBtn);
-  modal.appendChild(head);
+  root.appendChild(titleEl);
 
   // ── body ──────────────────────────────────────────────────────────────
   const body = doc.createElement("div");
-  body.className = "tp-modal-body";
-  modal.appendChild(body);
+  body.className = bodyClassName;
+  root.appendChild(body);
 
   // Per-field error span registry: fieldName → <span>
   const fieldErrors = {};
 
   function _field(labelText, inputEl) {
     const wrap = doc.createElement("div");
-    wrap.className = "tp-modal-field";
+    wrap.className = "tp-ef-field";
     const lbl = doc.createElement("label");
-    lbl.textContent = labelText + " ";
-    lbl.appendChild(inputEl);
+    lbl.className = "tp-ef-label";
+    lbl.textContent = labelText;
     wrap.appendChild(lbl);
+    wrap.appendChild(inputEl);
     const errSpan = doc.createElement("span");
     errSpan.className = "tp-modal-field-error";
     errSpan.dataset.field = inputEl.name || "";
-    errSpan.style.display = "none";
-    errSpan.style.color = "red";
+    errSpan.hidden = true;
     wrap.appendChild(errSpan);
     if (inputEl.name) fieldErrors[inputEl.name] = errSpan;
     return wrap;
   }
 
-  function _showFieldError(name, msg) {
+  function showFieldError(name, msg) {
     const el = fieldErrors[name];
     if (!el) return;
     el.textContent = msg;
-    el.style.display = "";
+    el.hidden = false;
   }
 
-  function _clearErrors() {
+  function clearErrors() {
     for (const el of Object.values(fieldErrors)) {
       el.textContent = "";
-      el.style.display = "none";
+      el.hidden = true;
     }
   }
 
@@ -115,12 +109,14 @@ export function renderEditEffectorModal({
   const labelIn = doc.createElement("input");
   labelIn.type = "text";
   labelIn.name = "label";
+  labelIn.className = "tp-ef-input";
   labelIn.value = initial.label || "";
   body.appendChild(_field("Label", labelIn));
 
   // ── effector_type ─────────────────────────────────────────────────────
   const typeSelect = doc.createElement("select");
   typeSelect.name = "effector_type";
+  typeSelect.className = "tp-ef-select";
   for (const [val, txt] of EFFECTOR_TYPE_OPTIONS) {
     const opt = doc.createElement("option");
     opt.value = val;
@@ -131,14 +127,15 @@ export function renderEditEffectorModal({
   body.appendChild(_field("Type", typeSelect));
 
   // ── scope radios ──────────────────────────────────────────────────────
-  // Radios are grouped under name="scope". Both inputs carry name="scope"
-  // so querySelector('[name="scope"]') resolves to at least one node.
   const scopeWrap = doc.createElement("div");
-  scopeWrap.className = "tp-modal-field";
-
+  scopeWrap.className = "tp-ef-field";
   const scopeLbl = doc.createElement("span");
-  scopeLbl.textContent = "Scope ";
+  scopeLbl.className = "tp-ef-label";
+  scopeLbl.textContent = "Scope";
   scopeWrap.appendChild(scopeLbl);
+
+  const scopeRadioWrap = doc.createElement("div");
+  scopeRadioWrap.className = "tp-ef-radio-group";
 
   const hubR = doc.createElement("input");
   hubR.type = "radio";
@@ -146,9 +143,10 @@ export function renderEditEffectorModal({
   hubR.value = "hub";
   hubR.checked = (initial.scope || "hub") === "hub";
   const hubLabel = doc.createElement("label");
+  hubLabel.className = "tp-ef-radio-label";
   hubLabel.appendChild(hubR);
   hubLabel.appendChild(doc.createTextNode(" Hub"));
-  scopeWrap.appendChild(hubLabel);
+  scopeRadioWrap.appendChild(hubLabel);
 
   const growR = doc.createElement("input");
   growR.type = "radio";
@@ -156,15 +154,16 @@ export function renderEditEffectorModal({
   growR.value = "grow_unit";
   growR.checked = initial.scope === "grow_unit";
   const growLabel = doc.createElement("label");
+  growLabel.className = "tp-ef-radio-label";
   growLabel.appendChild(growR);
   growLabel.appendChild(doc.createTextNode(" Grow unit"));
-  scopeWrap.appendChild(growLabel);
+  scopeRadioWrap.appendChild(growLabel);
 
-  // Error slot for scope field
+  scopeWrap.appendChild(scopeRadioWrap);
   const scopeErrSpan = doc.createElement("span");
   scopeErrSpan.className = "tp-modal-field-error";
   scopeErrSpan.dataset.field = "scope";
-  scopeErrSpan.style.display = "none";
+  scopeErrSpan.hidden = true;
   fieldErrors["scope"] = scopeErrSpan;
   scopeWrap.appendChild(scopeErrSpan);
   body.appendChild(scopeWrap);
@@ -175,8 +174,7 @@ export function renderEditEffectorModal({
 
   const growSel = doc.createElement("select");
   growSel.name = "grow_unit_id";
-  // Pre-populate with the initial value as a placeholder option
-  // (no async fetch — caller can supply full list via initial.grow_units)
+  growSel.className = "tp-ef-select";
   if (initial.grow_unit_id) {
     const opt = doc.createElement("option");
     opt.value = String(initial.grow_unit_id);
@@ -188,13 +186,8 @@ export function renderEditEffectorModal({
   body.appendChild(growRow);
 
   function _refreshGrowRowVisibility() {
-    if (growR.checked) {
-      growRow.style.display = "";
-      growRow.hidden = false;
-    } else {
-      growRow.style.display = "none";
-      growRow.hidden = true;
-    }
+    growRow.style.display = growR.checked ? "" : "none";
+    growRow.hidden = !growR.checked;
   }
   _refreshGrowRowVisibility();
   hubR.addEventListener("change", _refreshGrowRowVisibility);
@@ -204,12 +197,14 @@ export function renderEditEffectorModal({
   const hostIn = doc.createElement("input");
   hostIn.type = "text";
   hostIn.name = "kasa_host";
+  hostIn.className = "tp-ef-input";
   hostIn.value = initial.kasa_host || "";
-  body.appendChild(_field("Kasa host/IP", hostIn));
+  body.appendChild(_field("Kasa host / IP", hostIn));
 
   // ── protocol ──────────────────────────────────────────────────────────
   const protocolSel = doc.createElement("select");
   protocolSel.name = "protocol";
+  protocolSel.className = "tp-ef-select";
   for (const [val, txt] of PROTOCOL_OPTIONS) {
     const opt = doc.createElement("option");
     opt.value = val;
@@ -223,6 +218,7 @@ export function renderEditEffectorModal({
   const enabledIn = doc.createElement("input");
   enabledIn.type = "checkbox";
   enabledIn.name = "is_enabled";
+  enabledIn.className = "tp-ef-checkbox";
   enabledIn.checked = !!initial.is_enabled;
   body.appendChild(_field("Enabled", enabledIn));
 
@@ -230,80 +226,43 @@ export function renderEditEffectorModal({
   const autoIn = doc.createElement("input");
   autoIn.type = "checkbox";
   autoIn.name = "auto_mode";
+  autoIn.className = "tp-ef-checkbox";
   autoIn.checked = !!initial.auto_mode;
   body.appendChild(_field("Auto mode", autoIn));
 
   // ── foot ──────────────────────────────────────────────────────────────
   const foot = doc.createElement("div");
-  foot.className = "tp-modal-foot";
-  modal.appendChild(foot);
+  foot.className = footClassName;
+  root.appendChild(foot);
 
-  // Cancel
-  const cancelBtn = doc.createElement("button");
-  cancelBtn.type = "button";
-  cancelBtn.dataset.action = "cancel";
-  cancelBtn.className = "tp-modal-cancel";
-  cancelBtn.textContent = "Cancel";
-  cancelBtn.addEventListener("click", () => typeof onCancel === "function" && onCancel());
-  foot.appendChild(cancelBtn);
-
-  // Reconnect (optional)
-  if (typeof onReconnect === "function") {
-    const reconBtn = doc.createElement("button");
-    reconBtn.type = "button";
-    reconBtn.dataset.action = "reconnect";
-    reconBtn.className = "tp-modal-reconnect";
-    reconBtn.textContent = "Reconnect";
-    reconBtn.addEventListener("click", () => onReconnect());
-    foot.appendChild(reconBtn);
-  }
-
-  // Delete (optional, hidden in create mode)
-  if (!isCreate && typeof onDelete === "function") {
-    const delBtn = doc.createElement("button");
-    delBtn.type = "button";
-    delBtn.dataset.action = "delete";
-    delBtn.className = "tp-modal-danger";
-    delBtn.textContent = "Delete";
-    delBtn.addEventListener("click", () => {
-      const win = doc.defaultView || (typeof globalThis !== "undefined" ? globalThis : undefined);
-      const confirmFn = (win && typeof win.confirm === "function")
-        ? win.confirm.bind(win)
-        : () => true;
-      if (confirmFn("Delete this effector?")) onDelete();
-    });
-    foot.appendChild(delBtn);
-  }
-
-  // Save
+  // Save (primary)
   const saveBtn = doc.createElement("button");
   saveBtn.type = "button";
   saveBtn.dataset.action = "save";
-  saveBtn.className = "tp-modal-primary";
-  saveBtn.textContent = isCreate ? "Add effector" : "Save";
+  saveBtn.className = "tp-ef-btn-primary";
+  saveBtn.textContent = saveBtnText;
   saveBtn.addEventListener("click", async () => {
-    _clearErrors();
+    clearErrors();
     const scope = growR.checked ? "grow_unit" : "hub";
     const values = {
-      label: labelIn.value.trim(),
+      label:         labelIn.value.trim(),
       effector_type: typeSelect.value,
       scope,
-      grow_unit_id: scope === "grow_unit" && growSel.value
+      grow_unit_id:  scope === "grow_unit" && growSel.value
         ? parseInt(growSel.value, 10) : null,
-      kasa_host: hostIn.value.trim(),
-      protocol: protocolSel.value,
-      is_enabled: enabledIn.checked ? 1 : 0,
-      auto_mode: autoIn.checked ? 1 : 0,
+      kasa_host:     hostIn.value.trim(),
+      protocol:      protocolSel.value,
+      is_enabled:    enabledIn.checked ? 1 : 0,
+      auto_mode:     autoIn.checked   ? 1 : 0,
     };
     saveBtn.disabled = true;
     try {
       if (typeof onSave === "function") await onSave(values);
-      // Successful save — close the modal
       if (typeof onCancel === "function") onCancel();
     } catch (err) {
       if (err && err.fields) {
         for (const [name, msg] of Object.entries(err.fields)) {
-          _showFieldError(name, msg);
+          showFieldError(name, msg);
         }
       }
     } finally {
@@ -311,6 +270,203 @@ export function renderEditEffectorModal({
     }
   });
   foot.appendChild(saveBtn);
+
+  // Cancel
+  const cancelBtn = doc.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.dataset.action = "cancel";
+  cancelBtn.className = "tp-ef-btn-ghost";
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.addEventListener("click", () =>
+    typeof onCancel === "function" && onCancel());
+  foot.appendChild(cancelBtn);
+
+  // Reconnect (optional)
+  if (typeof onReconnect === "function") {
+    const reconBtn = doc.createElement("button");
+    reconBtn.type = "button";
+    reconBtn.dataset.action = "reconnect";
+    reconBtn.className = "tp-ef-btn-ghost";
+    reconBtn.textContent = "Reconnect";
+    reconBtn.addEventListener("click", () => onReconnect());
+    foot.appendChild(reconBtn);
+  }
+
+  // Delete (optional, hidden in create mode) — danger zone at the bottom
+  if (!isCreate && typeof onDelete === "function") {
+    const dangerZone = doc.createElement("div");
+    dangerZone.className = "tp-danger-zone";
+    const delBtn = doc.createElement("button");
+    delBtn.type = "button";
+    delBtn.dataset.action = "delete";
+    delBtn.className = "tp-delete-effector-btn";
+    delBtn.textContent = "Delete effector";
+    delBtn.addEventListener("click", () => {
+      const win = doc.defaultView
+        || (typeof globalThis !== "undefined" ? globalThis : undefined);
+      const confirmFn = (win && typeof win.confirm === "function")
+        ? win.confirm.bind(win)
+        : () => true;
+      if (confirmFn("Delete this effector?")) onDelete();
+    });
+    dangerZone.appendChild(delBtn);
+    foot.appendChild(dangerZone);
+  }
+
+  return { root, showFieldError, clearErrors, saveBtn };
+}
+
+
+/**
+ * renderEditEffectorPanel — the AstroUX-native variant.
+ *
+ * Returns an `<aside class="tp-sidepanel">` element that the page boot
+ * mounts directly into `#tp-sidepanel-host`, replacing the view-mode
+ * side panel.  The edit form occupies the full sidebar width using the
+ * same dark surface and section vocabulary as the rest of the panel.
+ *
+ * This is the correct surface for editing in MLSS — the sidebar IS the
+ * edit surface; there is no floating overlay.
+ *
+ * @param {object} opts — same signature as renderEditEffectorModal.
+ * @returns {HTMLElement} The aside element (ready to be mounted as the
+ *   sole child of #tp-sidepanel-host).
+ */
+export function renderEditEffectorPanel({
+  initial = {},
+  onSave,
+  onCancel,
+  onDelete,
+  onReconnect,
+  isCreate = false,
+  ownerDocument,
+} = {}) {
+  const doc = ownerDocument || document;
+  const label = initial.label || (isCreate ? "New effector" : "Effector");
+
+  // ── panel shell — mirrors the view-mode aside structure ───────────────
+  const aside = doc.createElement("aside");
+  aside.className = "tp-sidepanel";
+
+  // ── head — back arrow + title ─────────────────────────────────────────
+  const head = doc.createElement("header");
+  head.className = "tp-sidepanel-head";
+
+  const backBtn = doc.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "tp-sidepanel-close";
+  backBtn.setAttribute("aria-label", "Back");
+  backBtn.textContent = "←";
+  backBtn.addEventListener("click", () =>
+    typeof onCancel === "function" && onCancel());
+  head.appendChild(backBtn);
+
+  const titlebox = doc.createElement("div");
+  titlebox.className = "tp-sidepanel-titlebox";
+  const titleEl = doc.createElement("div");
+  titleEl.className = "tp-sidepanel-title";
+  titleEl.textContent = isCreate ? "Add effector" : label;
+  const subEl = doc.createElement("div");
+  subEl.className = "tp-sidepanel-sub";
+  subEl.textContent = isCreate ? "New" : "Editing";
+  titlebox.appendChild(titleEl);
+  titlebox.appendChild(subEl);
+  head.appendChild(titlebox);
+  aside.appendChild(head);
+
+  // ── form section wrapper ──────────────────────────────────────────────
+  const formSection = doc.createElement("div");
+  formSection.className = "tp-sidepanel-body";
+
+  // Build the form using the shared builder.
+  // `titleEl` is already mounted inside the aside head above — we pass a
+  // dummy empty element as the title placeholder so _buildForm doesn't
+  // add a second heading.
+  const placeholder = doc.createElement("span");
+  const { root: formRoot } = _buildForm({
+    doc,
+    initial,
+    onSave,
+    onCancel,
+    onDelete,
+    onReconnect,
+    isCreate,
+    rootClassName:  "tp-ef-form",
+    headClassName:  "",
+    bodyClassName:  "tp-ef-body",
+    footClassName:  "tp-ef-foot",
+    titleEl:        placeholder,
+    saveBtnText:    isCreate ? "Add effector" : "Save",
+  });
+
+  formSection.appendChild(formRoot);
+  aside.appendChild(formSection);
+
+  return aside;
+}
+
+
+/**
+ * renderEditEffectorModal — legacy backdrop variant.
+ *
+ * Kept for existing tests and for any future "add effector" flow that
+ * genuinely needs a dialog (e.g. triggered from a toolbar button with
+ * no active sidebar).  For editing an existing effector from the side
+ * panel, use renderEditEffectorPanel instead.
+ *
+ * @deprecated For sidebar-edit use renderEditEffectorPanel.
+ */
+export function renderEditEffectorModal({
+  initial = {},
+  onSave,
+  onCancel,
+  onDelete,
+  onReconnect,
+  isCreate = false,
+  ownerDocument,
+} = {}) {
+  const doc = ownerDocument || document;
+
+  const backdrop = doc.createElement("div");
+  backdrop.className = "tp-modal-backdrop";
+
+  const modal = doc.createElement("div");
+  modal.className = "tp-modal";
+  backdrop.appendChild(modal);
+
+  // Head inside the modal wrapper
+  const head = doc.createElement("div");
+  head.className = "tp-modal-head";
+  const titleEl = doc.createElement("h3");
+  titleEl.className = "tp-modal-title";
+  titleEl.textContent = isCreate ? "Add effector" : "Edit effector";
+  head.appendChild(titleEl);
+  const closeBtn = doc.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "tp-modal-close";
+  closeBtn.setAttribute("aria-label", "Close");
+  closeBtn.textContent = "×";
+  closeBtn.addEventListener("click", () =>
+    typeof onCancel === "function" && onCancel());
+  head.appendChild(closeBtn);
+
+  const { root: formRoot } = _buildForm({
+    doc,
+    initial,
+    onSave,
+    onCancel,
+    onDelete,
+    onReconnect,
+    isCreate,
+    rootClassName: "tp-modal-form",
+    headClassName: "tp-modal-head",
+    bodyClassName: "tp-modal-body",
+    footClassName: "tp-modal-foot",
+    titleEl:       head,
+    saveBtnText:   isCreate ? "Add effector" : "Save",
+  });
+
+  modal.appendChild(formRoot);
 
   return backdrop;
 }
