@@ -164,6 +164,7 @@ def _effector_node(plug: dict) -> dict:
         "is_enabled":      plug["is_enabled"],
         "auto_mode":       plug["auto_mode"],
         "last_evaluation": plug.get("last_evaluation"),
+        "target_power":    plug.get("target_power"),
         "kasa_host":       plug["kasa_host"],
         "protocol":        plug["protocol"],
     }

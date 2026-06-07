@@ -122,6 +122,10 @@ def _validate_patch(body: dict, current: dict) -> str | None:
         return "'grow_unit_id' is required when scope='grow_unit'"
     if new_scope == "hub" and new_gu is not None:
         return "'grow_unit_id' must be null when scope='hub'"
+    if "target_power" in body:
+        tp = body["target_power"]
+        if tp is not None and (not isinstance(tp, int) or tp < 0 or tp > 100):
+            return "'target_power' must be an integer 0–100 or null"
     return None
 
 

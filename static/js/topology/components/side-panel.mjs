@@ -36,6 +36,7 @@
 
 import { renderModeBar } from "./mode-bar.mjs";
 import { renderSparkline } from "./sparkline.mjs";
+import { updateEffector } from "../api.mjs";
 
 
 /** Humanise an ISO timestamp into "Xs ago" / "Xm ago" / "Xh ago" copy.
@@ -175,6 +176,7 @@ export function renderSidePanel({
   doc = document,
   isAdmin = false,
   callbacks = {},
+  fetchFn = fetch,
 } = {}) {
   const aside = doc.createElement("aside");
   aside.className = "tp-sidepanel";
@@ -199,7 +201,7 @@ export function renderSidePanel({
   aside.appendChild(body);
 
   if (node.kind === "effector") {
-    _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks);
+    _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks, fetchFn);
   } else if (node.kind === "grow") {
     _renderGrowBody(body, node, allNodes, doc, callbacks);
   } else if (node.kind === "hub") {
@@ -213,7 +215,7 @@ export function renderSidePanel({
 // ─── Effector variant (Tasks 8.2 + 8.3 + 8.4) ───────────────────────────
 
 
-function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
+function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks, fetchFn = fetch) {
   // Mode section — segmented AUTO/ON/OFF mirroring the on-card bar, but
   // sized larger per the prototype's "bigseg" (38px tall in the design).
   // The `.tp-sect-mode` class on the section + the bar's existing
@@ -270,6 +272,32 @@ function _renderEffectorBody(body, node, allNodes, doc, isAdmin, callbacks) {
   slider.addEventListener("input", () => {
     readout.textContent = `${slider.value}%`;
   });
+
+  // `change` fires only when the user releases the thumb — the right
+  // event for a "committed" write to avoid a PATCH-per-pixel flood.
+  // Only wire this when the slider is interactive (admin + not forced off).
+  if (isAdmin && !slider.disabled) {
+    // Track the last successfully-saved value so we can revert on error.
+    // Initialised from the slider's starting position, updated on each
+    // successful PATCH.
+    let savedValue = slider.value;
+    slider.addEventListener("change", () => {
+      const targetPower = Number(slider.value);
+      const revertTo = savedValue;
+      const effectorNumericId = Number((node.id || "").split(":")[1]);
+      readout.textContent = "Saving…";
+      updateEffector(effectorNumericId, { target_power: targetPower }, fetchFn)
+        .then(() => {
+          savedValue = slider.value;
+          readout.textContent = `${targetPower}%`;
+        })
+        .catch(() => {
+          slider.value = revertTo;
+          readout.textContent = "Save failed";
+        });
+    });
+  }
+
   row.appendChild(readout);
   powerSect.appendChild(row);
 

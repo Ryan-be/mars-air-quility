@@ -126,6 +126,9 @@ def create_effectors_schema(cur):
     # on each pass so the side-panel can render "Why is the fan on/off?"
     # without the operator having to scrape SSE history.
     _add_column_if_missing(cur, "smart_plugs", "last_evaluation_json TEXT")
+    # Desired output level (0–100). Stored for future dimmer-capable
+    # devices; not wired to hardware on binary on/off Kasa plugs.
+    _add_column_if_missing(cur, "smart_plugs", "target_power INTEGER")
     cur.execute(
         "CREATE INDEX IF NOT EXISTS idx_smart_plugs_grow_unit "
         "ON smart_plugs(grow_unit_id)"

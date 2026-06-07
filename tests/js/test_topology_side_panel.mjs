@@ -1027,3 +1027,131 @@ test("effector panel admin: toggling Enabled fires onEnabledToggle(node, newValu
   assert.equal(calls[0].id, sampleEffector.id);
   assert.equal(calls[0].v, false, "flipped from is_enabled=1 → false");
 });
+
+
+// ─── Power slider → PATCH target_power (topology backlog item 3) ──────────
+
+
+test("power slider: change event fires PATCH with {target_power}", async () => {
+  // Arrange a node with current_state="on" so the slider is not disabled
+  // (disabled only when mode==="off" or current_state==="off").
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: null,
+  };
+
+  const patchCalls = [];
+  function fakeFetch(url, opts) {
+    patchCalls.push({ url, body: JSON.parse(opts.body) });
+    return Promise.resolve({ ok: true, status: 200,
+      async json() { return { target_power: 75 }; } });
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  assert.ok(slider, "slider present");
+  slider.value = "75";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // The change handler is async; wait one microtask tick.
+  await Promise.resolve();
+
+  assert.equal(patchCalls.length, 1, "exactly one PATCH was made");
+  assert.match(patchCalls[0].url, /\/api\/effectors\/7$/,
+    "PATCH targets the numeric effector id");
+  assert.deepEqual(patchCalls[0].body, { target_power: 75 },
+    "body carries target_power as a number");
+});
+
+
+test("power slider: readout shows 'Saving...' during call and '75%' after success", async () => {
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: null,
+  };
+
+  let resolveCall;
+  const pending = new Promise((res) => { resolveCall = res; });
+  function fakeFetch() {
+    return pending.then(() => ({
+      ok: true, status: 200,
+      async json() { return { target_power: 75 }; },
+    }));
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  const readout = el.querySelector(".tp-slider-value");
+  slider.value = "75";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // Immediately after dispatch the readout should say "Saving…"
+  await Promise.resolve();
+  assert.match(readout.textContent, /saving/i,
+    "readout shows 'Saving...' while the PATCH is in flight");
+
+  // Resolve the fetch — readout should now say "75%".
+  resolveCall();
+  // Multiple ticks needed: the promise chain in updateEffector runs
+  // r.json() then our .then(), then the slider handler's .then().
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(readout.textContent, "75%",
+    "readout restored to '75%' after successful save");
+});
+
+
+test("power slider: on PATCH failure slider reverts and readout shows 'Save failed'", async () => {
+  const dom = _newDom();
+  const node = {
+    ...sampleEffector,
+    id: "effector:7",
+    mode: "auto",
+    current_state: "on",
+    target_power: 50,
+  };
+
+  function fakeFetch() {
+    return Promise.resolve({ ok: false, status: 500,
+      async json() { return {}; } });
+  }
+
+  const el = renderSidePanel({
+    node, allNodes: [sampleHub, node],
+    doc: dom.window.document, isAdmin: true, callbacks: {},
+    fetchFn: fakeFetch,
+  });
+
+  const slider = el.querySelector(".tp-power-slider");
+  const readout = el.querySelector(".tp-slider-value");
+
+  // Capture the value before the change.
+  const valueBefore = slider.value;
+  slider.value = "80";
+  slider.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+
+  // Wait for the rejected promise chain to settle (multiple microtask ticks).
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+
+  assert.equal(slider.value, valueBefore,
+    "slider reverted to its prior value after a failed PATCH");
+  assert.match(readout.textContent, /save failed/i,
+    "readout shows 'Save failed' after error");
+});
