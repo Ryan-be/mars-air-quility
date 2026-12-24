@@ -49,9 +49,16 @@ def test_deploy_ffmpeg_block_does_not_fail_under_strict_mode(tmp_path):
     """The ffmpeg-missing branch must NOT abort the script. We extract
     the conditional and run it under ``set -euo pipefail`` with a PATH
     that excludes ffmpeg, and assert the snippet exits 0."""
-    bash = shutil.which("bash")
+    if os.name == "nt":
+        # Windows' System32/bash.exe can be a WSL launcher with no Linux
+        # installation. Prefer Git for Windows' self-contained Bash.
+        git = shutil.which("git")
+        git_bash = Path(git).resolve().parent.parent / "bin" / "bash.exe" if git else None
+        bash = str(git_bash) if git_bash and git_bash.is_file() else None
+    else:
+        bash = shutil.which("bash")
     if not bash:
-        pytest.skip("bash not on PATH")
+        pytest.skip("usable bash not available")
 
     snippet = tmp_path / "snippet.sh"
     snippet.write_text(
@@ -67,10 +74,11 @@ def test_deploy_ffmpeg_block_does_not_fail_under_strict_mode(tmp_path):
         "fi\n"
         'echo "deploy_continues"\n',
         encoding="utf-8",
+        newline="\n",
     )
-    # Empty PATH so command -v always misses ffmpeg, regardless of the
-    # dev box. /usr/bin retained so bash builtins like printf still work.
-    minimal_path = "/usr/bin:/bin"
+    # No PATH entries: the test must exercise the missing-ffmpeg branch
+    # even on runners that have ffmpeg installed. printf/echo are builtins.
+    minimal_path = ""
     env = dict(os.environ)
     env["PATH"] = minimal_path
     proc = subprocess.run(

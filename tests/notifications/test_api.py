@@ -1,6 +1,7 @@
 """Tests for /api/notifications/* endpoints."""
 
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -198,11 +199,15 @@ def test_history_empty(client):
 
 def test_history_returns_rows_for_user(client, app):
     conn = sqlite3.connect(app.config["_DB_PATH"])
-    conn.execute(
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    conn.executemany(
         "INSERT INTO notification_history "
         "(user_id, category, severity, title, body, deep_link, created_at) "
-        "VALUES (?, 'air_quality', 'warning', 'X', 'Y', '/incidents', '2026-05-20T11:00:00')",
-        (app.config["_USER_ID"],),
+        "VALUES (?, 'air_quality', 'warning', ?, 'Y', '/incidents', ?)",
+        [
+            (app.config["_USER_ID"], "X", (now - timedelta(days=1)).isoformat()),
+            (app.config["_USER_ID"], "Old", (now - timedelta(days=31)).isoformat()),
+        ],
     )
     conn.commit()
     conn.close()
