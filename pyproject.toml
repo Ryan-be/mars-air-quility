@@ -12,15 +12,13 @@ adafruit-circuitpython-ahtx0 = "^1.0.27"
 adafruit-circuitpython-sgp30 = "^2.0.4"
 pimoroni-mics6814 = "^1.0.0"
 adafruit-blinka = "^8.2.1"
-# Pillow >= 12.2.0 closes HIGH CVE-2026-25990 (OOB write), CVE-2026-40192
-# (decompression-bomb DoS) and CVE-2026-42311 — see .gitea/workflows/trivy.yml
-# gate. The API surface used here (Image.open / Image.thumbnail / ImageDraw
-# basic text) is stable across 10.x → 12.x.
-Pillow = ">=12.2.0,<13.0"
+# Pillow 13 closes HIGH/CRITICAL CVEs identified by Trivy in 12.2.0.
+# Pi OS Bookworm/Trixie armv6l/armv7l wheels are available from piwheels.
+Pillow = ">=13.0.0,<14.0"
 adafruit-circuitpython-rgb-display = "^3.14.1"
 psutil = "==7.0.0"
 python-kasa = "==0.10.2"
-authlib = ">=1.3.0"
+authlib = ">=1.9.1,<2.0"
 requests = ">=2.31.0"
 rule-engine = "^4.5"
 river = "^0.23"
