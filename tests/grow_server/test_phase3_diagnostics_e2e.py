@@ -74,7 +74,7 @@ class _FakeFirmware:
                 self.received_commands.append(msg)
                 self._new_frame_event.set()
         except (websockets.ConnectionClosed, asyncio.CancelledError):
-            return
+            pass
 
     async def wait_for_command(self, timeout: float = 2.0) -> dict:
         prior_count = len(self.received_commands)

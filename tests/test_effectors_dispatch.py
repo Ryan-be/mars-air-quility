@@ -39,7 +39,8 @@ class TestEffectorControllerABC:
     def test_subclass_missing_should_be_on_cannot_instantiate(self):
         from mlss_monitor.effectors.base import EffectorController, Scope
 
-        class BrokenCtrl(EffectorController):
+        # This deliberately incomplete subclass exercises ABC enforcement.
+        class BrokenCtrl(EffectorController):  # pylint: disable=abstract-method
             effector_type = "broken"
 
             @classmethod
